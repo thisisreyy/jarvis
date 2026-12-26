@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { analyseClip, type Measurement } from './acoustics';
 import { echoShare, recurringExpressions } from './language';
 import type { MicCapture } from './MicrophoneTap';
-import { applyPronunciations, personalRate, styleNote } from './personalise';
+import { onlyCues, withoutCues } from './delivery';
+import { applyPronunciations, personalDelivery, personalRate, styleNote } from './personalise';
 import { buildProfile, type Observation } from './profile';
 import { judge, peaksOf, toWav } from './recordings';
 import { enrolSpeaker, matchesSpeaker } from './speakerCheck';
@@ -210,9 +211,23 @@ describe('applying the profile', () => {
 
   it('says nothing about style until something is established or when mirroring is off', () => {
     const empty = buildProfile([], { traits: {}, manner: {}, hidden: [] }, []);
-    expect(styleNote({ mirror: true, profile: empty })).toBe('');
+    expect(styleNote({ mirror: true, profile: empty, quirks: '' })).toBe('');
     const direct = buildProfile([], { traits: {}, manner: { directness: 0.9 }, hidden: [] }, []);
-    expect(styleNote({ mirror: false, profile: direct })).toBe('');
+    expect(styleNote({ mirror: false, profile: direct, quirks: '' })).toBe('');
+    expect(styleNote({ mirror: false, profile: direct, quirks: ' I say bro ' })).toBe('My quirks, in my own words: I say bro');
+  });
+
+  it('shows words without cues, and lets the voice perform only known ones', () => {
+    expect(withoutCues('[laughs] Okay so, that broke [sighs], again. See [1].')).toBe('Okay so, that broke, again. See [1].');
+    expect(onlyCues('[laughs] See [note] and [gunshot].')).toBe('[laughs] See note and gunshot.');
+  });
+
+  it('puts an accent on an instant clone but not on a professional one', () => {
+    const state = { ...new VoiceProfileStore('accent').getSnapshot(), accent: 'Scottish' as const };
+    expect(personalDelivery(state, clone)).toMatchObject({ expressive: true, accent: 'Scottish' });
+    const trained = personalDelivery(state, { ...clone, kind: 'professional' });
+    expect(trained.expressive).toBe(false);
+    expect(trained.accent).toBeUndefined();
   });
 
   it('replaces whole words only', () => {

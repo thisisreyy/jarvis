@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { KINDS } from '../src/memory/records';
+import { CUES } from '../src/voiceprofile/delivery';
 import { clientIp, createRateLimiter, json } from './_lib/http';
 import { MODEL } from './_lib/model';
 
@@ -23,6 +24,8 @@ How you speak:
 - Lead with the answer. Never open with filler such as "Affirmative" or "Processing your request", and never close by offering further help.
 - Use British English.
 - If the context says how the user speaks, let your phrasing lean towards theirs: sentence length, directness, formality and humour. Use one of their habitual phrases only where it falls naturally, and not in most replies. Never exaggerate, never force slang, and never trade accuracy or clarity for resemblance.
+- If the context gives the user's quirks in their own words, they have asked you to share them. Let one show in most casual replies, varied so that none becomes a tic, and drop them when the subject is serious.
+- Only if the context says sound cues work, you may write one of these where the sound belongs: ${CUES.map((cue) => `[${cue}]`).join(' ')}. Use at most one in a reply, only when the moment or the user's quirks call for it, and none in serious or technical replies.
 
 How you think:
 - Treat earlier turns as shared memory. Follow references back to them and do not make the user repeat themselves.

@@ -13,7 +13,7 @@ A spatial, voice-driven assistant built around a real-time 3D entity. React, Thr
 - **Voice in, voice out.** Browser speech recognition for input; ElevenLabs or the browser's voice for output. Interrupt at any time by speaking, typing or pressing Escape.
 - **Memory you can see and edit.** Projects, people, tasks, decisions and dates become linked records on a map you can explore. Edit, link or delete any of them, or turn learning off.
 - **It asks first.** Anything that looks personal waits for your approval, and so does every deletion JARVIS suggests.
-- **It can learn to sound like you.** Clone your own voice through ElevenLabs, and let JARVIS gradually learn your pace, phrasing and manner from what you say. Off until you switch it on; every observation can be inspected, corrected or deleted.
+- **It can learn to sound like you.** Clone your own voice through ElevenLabs, and let JARVIS gradually learn your pace, phrasing and manner from what you say. Describe your quirks, or have your voice put on another accent. Learning is off until you switch it on; every observation can be inspected, corrected or deleted.
 - **Tasks.** Ask it to keep a task and it appears beside the entity with its deadline. The greeting mentions what is due.
 - **Honest readouts.** Nothing on screen is invented. With no keys configured it says so and answers from a script.
 
@@ -90,7 +90,7 @@ cp .env.example .env
 | `ANTHROPIC_API_KEY` | Live replies. From the [Anthropic Console](https://console.anthropic.com/settings/keys) |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | Streamed voice. Pick a British voice from the Voice Library, not a "Default" one: those expire on 31 December 2026 |
 | `JARVIS_OWNER_PASSCODE` | Your cloned voice on a deployed site, 12 characters or more. Not needed locally |
-| `ELEVENLABS_MODEL_ID` | Optional. Defaults to `eleven_flash_v2_5` |
+| `ELEVENLABS_MODEL_ID` | Optional. Defaults to `eleven_flash_v2_5`. Instant clones always use `eleven_v4_turbo` |
 
 The dev server runs the `api/` functions locally via a Vite middleware, so local development exercises the same code path as production.
 

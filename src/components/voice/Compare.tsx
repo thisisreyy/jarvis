@@ -3,7 +3,7 @@ import { Play, Square } from 'lucide-react';
 import { requestSpeech } from '../../voice/streamedVoice';
 import type { Measurement } from '../../voiceprofile/acoustics';
 import { wordsOf } from '../../voiceprofile/language';
-import { applyPronunciations, expressiveness, personalRate } from '../../voiceprofile/personalise';
+import { applyPronunciations, personalDelivery } from '../../voiceprofile/personalise';
 import { playClip } from '../../voiceprofile/playClip';
 import { decode, measureSamples, peaksOf, type Recording } from '../../voiceprofile/recordings';
 import { TEST_LINE } from '../../voiceprofile/scripts';
@@ -47,7 +47,7 @@ const Compare: React.FC<{ store: VoiceProfileStore; state: VoiceState; items: Re
     [],
   );
 
-  const { clone, profile, mirror, pronunciations } = state;
+  const { clone, pronunciations } = state;
   const original = originals.find((item) => item.id === against);
   if (!clone?.ready) return <p className="note">Available once your cloned voice is ready.</p>;
 
@@ -70,10 +70,11 @@ const Compare: React.FC<{ store: VoiceProfileStore; state: VoiceState; items: Re
     request.current = controller;
     try {
       const text = original?.script ?? line.trim();
-      const rate = mirror ? personalRate(profile, clone) : 1;
+      const delivery = personalDelivery(state, clone);
+      const rate = delivery.expressive ? 1 : delivery.rate;
       const response = await requestSpeech(
         applyPronunciations(text, pronunciations),
-        { rate, style: 'conversational', voiceId: clone.voiceId, expressiveness: (mirror ? expressiveness(profile) : null) ?? undefined },
+        { ...delivery, rate, style: 'conversational' },
         controller.signal,
       );
       const blob = await response.blob();

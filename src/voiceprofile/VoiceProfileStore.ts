@@ -1,5 +1,6 @@
 import { looksSecret, looksSensitive } from '../memory/records';
 import type { Measurement } from './acoustics';
+import type { Accent } from './delivery';
 import { contextOf, echoShare, wordsOf } from './language';
 import type { MicCapture } from './MicrophoneTap';
 import {
@@ -49,6 +50,10 @@ interface Stored {
   mirror: boolean;
   /** Use the personal voice rather than the default one. */
   usePersonalVoice: boolean;
+  /** Put on by the cloned voice. Null keeps the user's own. */
+  accent: Accent | null;
+  /** How the user describes their own way of talking. */
+  quirks: string;
   clone: Clone | null;
   speaker: SpeakerModel | null;
   observations: Observation[];
@@ -82,6 +87,8 @@ const initial = (): Stored => ({
   learning: false,
   mirror: true,
   usePersonalVoice: true,
+  accent: null,
+  quirks: '',
   clone: null,
   speaker: null,
   observations: [],
@@ -223,7 +230,7 @@ export class VoiceProfileStore {
     this.commit({ learning: learning && this.state.speaker !== null });
   }
 
-  update(change: Partial<Pick<Stored, 'mirror' | 'usePersonalVoice' | 'clone' | 'pronunciations'>>): void {
+  update(change: Partial<Pick<Stored, 'mirror' | 'usePersonalVoice' | 'clone' | 'accent' | 'quirks' | 'pronunciations'>>): void {
     this.commit(change);
   }
 
@@ -291,8 +298,8 @@ export class VoiceProfileStore {
 
   /** Forgets how the user speaks altogether. The clone belongs to the provider account and is left alone. */
   reset(): void {
-    const { clone, usePersonalVoice, mirror } = this.state;
-    this.commit({ ...initial(), clone, usePersonalVoice, mirror });
+    const { clone, usePersonalVoice, mirror, accent } = this.state;
+    this.commit({ ...initial(), clone, usePersonalVoice, mirror, accent });
   }
 
   private logged(accepted: boolean, detail: string): LearningEvent[] {

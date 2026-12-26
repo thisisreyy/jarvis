@@ -11,7 +11,8 @@ import { buildHistory } from '../services/history';
 import type { Preferences } from '../services/preferences';
 import { SpeechService } from '../voice/SpeechService';
 import { MicrophoneTap } from '../voiceprofile/MicrophoneTap';
-import { applyPronunciations, expressiveness, personalRate, styleNote } from '../voiceprofile/personalise';
+import { withoutCues } from '../voiceprofile/delivery';
+import { applyPronunciations, personalDelivery, styleNote } from '../voiceprofile/personalise';
 import { interpretStyle, mayUsePersonalVoice } from '../voiceprofile/voiceApi';
 import { VoiceProfileStore } from '../voiceprofile/VoiceProfileStore';
 import type { AssistantState, Message } from '../types/assistant';
@@ -115,11 +116,12 @@ export function useAssistant(preferences: Preferences) {
     async (text: string, token: number) => {
       const { preferences: current, voiceConfigured: hasDefault, server: status } = settings.current;
       if (!current.speak) return;
-      const { clone, usePersonalVoice, mirror, profile, pronunciations } = voice.getSnapshot();
+      const snapshot = voice.getSnapshot();
+      const { clone, usePersonalVoice, pronunciations } = snapshot;
       const personal = clone?.ready && usePersonalVoice && mayUsePersonalVoice(status) ? clone : null;
       const streamed = hasDefault || personal !== null;
       const wording = applyPronunciations(text, pronunciations);
-      voice.noteSpoken(text);
+      voice.noteSpoken(withoutCues(text));
       setState('speaking');
       const finish = activityLog.start('Speaking');
       const outcome = await speech.speak(wording, {
@@ -128,9 +130,7 @@ export function useAssistant(preferences: Preferences) {
         useStreamed: streamed && current.preferStreamed,
         personal: personal
           ? {
-              voiceId: personal.voiceId,
-              rate: mirror ? personalRate(profile, personal) : 1,
-              expressiveness: (mirror ? expressiveness(profile) : null) ?? undefined,
+              ...personalDelivery(snapshot, personal),
               onPace: (pace) => voice.noteClonePace(personal.voiceId, pace),
             }
           : undefined,
@@ -162,7 +162,12 @@ export function useAssistant(preferences: Preferences) {
 
       const finish = activityLog.start('Composing a reply');
       try {
-        const { turns, recalled } = buildHistory(memory, records.getSnapshot(), text, new Date(), styleNote(voice.getSnapshot()));
+        const own = voice.getSnapshot();
+        const { preferences: current, server: status } = settings.current;
+        const performs =
+          current.speak && current.preferStreamed && own.usePersonalVoice && own.clone?.ready && own.clone.kind !== 'professional' && mayUsePersonalVoice(status);
+        const style = [styleNote(own), performs ? 'Sound cues work.' : ''].filter(Boolean).join(' ');
+        const { turns, recalled } = buildHistory(memory, records.getSnapshot(), text, new Date(), style);
         const reply = await assistant.getChatResponse(text, turns, controller.signal);
         if (token !== run.current) return finish('cancelled');
 
@@ -176,12 +181,14 @@ export function useAssistant(preferences: Preferences) {
           setModelLink((link) => (reply.source === 'model' ? 'live' : link === 'none' ? 'none' : 'failing'));
         }
 
-        let answer = reply.text;
+        // Cues are heard, not read: the screen and memory get the words alone.
+        let answer = withoutCues(reply.text);
+        let spoken = reply.text;
         const { settings: retention } = records.getSnapshot();
         if (reply.memory) records.apply(reply.memory);
         else if (reply.source === 'demo') {
           const draft = parseRememberCommand(text);
-          if (draft) answer = describeOutcome(records.apply({ remember: [draft], forget: [] }), retention.learn);
+          if (draft) spoken = answer = describeOutcome(records.apply({ remember: [draft], forget: [] }), retention.learn);
         }
 
         if (reply.source !== 'limited') {
@@ -194,7 +201,7 @@ export function useAssistant(preferences: Preferences) {
           );
         }
         setMessages((previous) => [...previous, createMessage(answer, false)]);
-        await speak(answer, token);
+        await speak(spoken, token);
       } catch (error) {
         finish('cancelled');
         if (!controller.signal.aborted) console.error('Exchange failed:', error);

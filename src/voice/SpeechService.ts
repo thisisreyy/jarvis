@@ -1,3 +1,5 @@
+import { onlyCues, withoutCues } from '../voiceprofile/delivery';
+import type { PersonalDelivery } from '../voiceprofile/personalise';
 import { browserVoiceAvailable, speakWithBrowser } from './browserVoice';
 import { speakWithStream, VoiceUnavailableError } from './streamedVoice';
 import { speakingStyle, toSpeakable } from './text';
@@ -7,10 +9,7 @@ export interface SpeakOptions {
   browserVoice: string;
   useStreamed: boolean;
   /** The user's own voice, to be used instead of the provider's default. */
-  personal?: {
-    voiceId: string;
-    rate: number;
-    expressiveness?: number;
+  personal?: PersonalDelivery & {
     /** Called with how fast the voice spoke when the whole reply was heard. */
     onPace: (wordsPerMinute: number) => void;
   };
@@ -27,7 +26,8 @@ export class SpeechService {
     const controller = new AbortController();
     this.current = controller;
     const { signal } = controller;
-    const speakable = toSpeakable(text);
+    const cued = toSpeakable(text);
+    const speakable = withoutCues(cued);
 
     try {
       if (!speakable) return 'cancelled';
@@ -36,12 +36,21 @@ export class SpeechService {
           const { personal } = options;
           const rate = Math.min(1.2, Math.max(0.7, options.rate * (personal?.rate ?? 1)));
           const seconds = await speakWithStream(
-            speakable,
-            { rate, style: speakingStyle(speakable), voiceId: personal?.voiceId, expressiveness: personal?.expressiveness },
+            personal?.expressive ? onlyCues(cued) : speakable,
+            {
+              rate: personal?.expressive ? 1 : rate,
+              style: speakingStyle(speakable),
+              voiceId: personal?.voiceId,
+              expressiveness: personal?.expressiveness,
+              expressive: personal?.expressive,
+              accent: personal?.accent,
+            },
             signal,
+            // The expressive model cannot change its speed, so the player does.
+            personal?.expressive ? rate : 1,
           );
           const words = speakable.split(' ').length;
-          if (seconds > 0 && words >= 8) personal?.onPace(words / (seconds / 60) / rate);
+          if (seconds > 0 && words >= 8) personal?.onPace(words / (seconds / 60) / (personal.expressive ? 1 : rate));
           return signal.aborted ? 'cancelled' : 'streamed';
         } catch (error) {
           if (signal.aborted) return 'cancelled';

@@ -13,6 +13,8 @@ export interface StreamedVoiceOptions {
   /** The user's own voice. Absent for the default one. */
   voiceId?: string;
   expressiveness?: number;
+  expressive?: boolean;
+  accent?: string;
 }
 
 /** Asks the server for speech. Resolves only once audio is on its way. */
@@ -33,19 +35,22 @@ export async function requestSpeech(text: string, options: StreamedVoiceOptions,
 /**
  * Plays provider speech from `/api/speech` through the analyser. Playback
  * starts as soon as enough has arrived where the browser can stream MP3;
- * elsewhere the clip is downloaded first. Resolves with its length in seconds,
- * or 0 if it was cut short.
+ * elsewhere the clip is downloaded first. Resolves with its length in seconds
+ * before any change of playback rate, or 0 if it was cut short.
  */
 export async function speakWithStream(
   text: string,
   options: StreamedVoiceOptions,
   signal: AbortSignal,
+  playbackRate = 1,
 ): Promise<number> {
   const context = await audioEngine.unlock();
   if (!context || context.state !== 'running') throw new VoiceUnavailableError('Audio output is blocked');
 
   const response = await requestSpeech(text, options, signal);
   const audio = new Audio();
+  audio.defaultPlaybackRate = playbackRate;
+  audio.playbackRate = playbackRate;
   const node = context.createMediaElementSource(audio);
   const release = audioEngine.connectOutput(node);
   let url = '';

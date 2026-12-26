@@ -1,8 +1,10 @@
+import type { Accent } from './delivery';
 import type { TraitId, VoiceProfile } from './profile';
 import type { Clone, Pronunciation, VoiceState } from './VoiceProfileStore';
 
 /** Below this a trait is still a guess and is not acted on. */
 export const ESTABLISHED = 0.45;
+export const MAX_QUIRKS = 400;
 
 const known = (profile: VoiceProfile, id: TraitId): number | null => {
   const trait = profile.traits[id];
@@ -21,6 +23,27 @@ export function expressiveness(profile: VoiceProfile): number | null {
   return range === null ? null : Math.min(1, Math.max(0, (range - 2) / 8));
 }
 
+export interface PersonalDelivery {
+  voiceId: string;
+  rate: number;
+  expressiveness?: number;
+  /** Spoken by the livelier model, which performs cues and accents but has no speed control. */
+  expressive: boolean;
+  accent?: Accent;
+}
+
+/** Everything about how the clone should speak. Professional clones stay on the model they were trained for. */
+export function personalDelivery({ mirror, profile, accent }: VoiceState, clone: Clone): PersonalDelivery {
+  const expressive = clone.kind !== 'professional';
+  return {
+    voiceId: clone.voiceId,
+    rate: mirror ? personalRate(profile, clone) : 1,
+    expressiveness: (mirror ? expressiveness(profile) : null) ?? undefined,
+    expressive,
+    accent: (expressive && accent) || undefined,
+  };
+}
+
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Applies the user's own "say it like this" list. Affects speech only, never the written reply. */
@@ -33,8 +56,12 @@ export function applyPronunciations(text: string, pronunciations: Pronunciation[
 }
 
 /** How the user speaks, for the model to mirror. Empty until something is established. */
-export function styleNote({ mirror, profile }: Pick<VoiceState, 'mirror' | 'profile'>): string {
-  if (!mirror) return '';
+export function styleNote({ mirror, profile, quirks }: Pick<VoiceState, 'mirror' | 'profile' | 'quirks'>): string {
+  const own = quirks.trim() ? `My quirks, in my own words: ${quirks.trim().slice(0, MAX_QUIRKS)}` : '';
+  return [mirror ? learnedNote(profile) : '', own].filter(Boolean).join('\n');
+}
+
+function learnedNote(profile: VoiceProfile): string {
   const notes: string[] = [];
   const length = known(profile, 'utterance');
   if (length !== null) notes.push(length < 10 ? 'short sentences' : length > 22 ? 'long, flowing sentences' : 'medium-length sentences');

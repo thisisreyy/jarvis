@@ -106,6 +106,18 @@ describe('the personal voice belongs to its owner', () => {
     expect(JSON.parse(init.body as string).voice_settings.stability).toBeCloseTo(0.27);
     expect((await say({ 'x-jarvis-owner': PASSCODE }, { voiceId: '../../v1/voices' })).status).toBe(400);
   });
+
+  it('puts on a listed accent with the expressive model, and ignores anything else', async () => {
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => new Response('mp3'));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubEnv('JARVIS_OWNER_PASSCODE', PASSCODE);
+    await say({ 'x-jarvis-owner': PASSCODE }, { expressive: true, accent: 'Irish' });
+    await say({ 'x-jarvis-owner': PASSCODE }, { expressive: true, accent: 'x] [gunshot' });
+    const [first, second] = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body as string));
+    expect(first).toMatchObject({ text: '[strong Irish accent] hi', model_id: 'eleven_v4_turbo' });
+    expect(first.voice_settings).not.toHaveProperty('speed');
+    expect(second.text).toBe('hi');
+  });
 });
 
 describe('/api/voice', () => {

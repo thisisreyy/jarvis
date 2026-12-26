@@ -7,6 +7,7 @@ import StatusRow from '../hud/StatusRow';
 import Switch from '../hud/Switch';
 import CloneSetup from '../voice/CloneSetup';
 import Compare from '../voice/Compare';
+import Delivery from '../voice/Delivery';
 import Enrolment from '../voice/Enrolment';
 import LearningHistory from '../voice/LearningHistory';
 import ProfileView from '../voice/ProfileView';
@@ -109,6 +110,12 @@ const VoicePanel: React.FC<VoicePanelProps> = ({ store, server, onQuiet, onClose
             <h3 className="heading">Voice identity</h3>
             <CloneSetup store={store} state={state} server={server} items={items} onChange={refresh} onQuiet={onQuiet} />
           </section>
+          {state.clone && (
+            <section className="space-y-3.5">
+              <h3 className="heading">Accent and quirks</h3>
+              <Delivery store={store} state={state} />
+            </section>
+          )}
           {state.clone && (
             <section className="space-y-3.5">
               <h3 className="heading">Test and compare</h3>

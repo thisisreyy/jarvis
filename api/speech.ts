@@ -1,3 +1,4 @@
+import { isAccent } from '../src/voiceprofile/delivery';
 import { clientIp, createRateLimiter, json } from './_lib/http';
 import { isOwner } from './_lib/owner';
 
@@ -5,6 +6,8 @@ export const config = { runtime: 'edge' };
 
 const MAX_CHARS = 2000;
 const DEFAULT_MODEL = 'eleven_flash_v2_5';
+/** Follows a clone more closely and performs cues such as [laughs]. Has no style or speed setting. */
+const EXPRESSIVE_MODEL = 'eleven_v4_turbo';
 const VOICE_ID = /^[A-Za-z0-9]{8,64}$/;
 
 /* Delivery per context: lower stability allows more inflection, higher keeps
@@ -27,7 +30,7 @@ export default async function handler(req: Request): Promise<Response> {
   const allowed = limit(clientIp(req));
   if (!allowed.ok) return json({ error: 'rate_limited', message: allowed.reason }, 429);
 
-  let body: { text?: unknown; style?: unknown; rate?: unknown; voiceId?: unknown; expressiveness?: unknown } | null;
+  let body: Partial<Record<'text' | 'style' | 'rate' | 'voiceId' | 'expressiveness' | 'expressive' | 'accent', unknown>> | null;
   try {
     body = await req.json();
   } catch {
@@ -60,6 +63,8 @@ export default async function handler(req: Request): Promise<Response> {
       : 0.5;
   const stability = Math.min(0.85, Math.max(0.25, style.stability + (0.5 - lively) * 0.3));
   const rate = typeof body?.rate === 'number' && Number.isFinite(body.rate) ? body.rate : 1;
+  const expressive = personal && body?.expressive === true;
+  const accent = expressive && isAccent(body?.accent) ? `[strong ${body.accent} accent] ` : '';
 
   try {
     const upstream = await fetch(
@@ -68,9 +73,11 @@ export default async function handler(req: Request): Promise<Response> {
         method: 'POST',
         headers: { 'xi-api-key': apiKey, 'content-type': 'application/json' },
         body: JSON.stringify({
-          text,
-          model_id: process.env.ELEVENLABS_MODEL_ID || DEFAULT_MODEL,
-          voice_settings: { ...style, stability, use_speaker_boost: true, speed: Math.min(1.2, Math.max(0.7, rate)) },
+          text: accent + text,
+          model_id: expressive ? EXPRESSIVE_MODEL : process.env.ELEVENLABS_MODEL_ID || DEFAULT_MODEL,
+          voice_settings: expressive
+            ? { stability, similarity_boost: style.similarity_boost }
+            : { ...style, stability, use_speaker_boost: true, speed: Math.min(1.2, Math.max(0.7, rate)) },
         }),
         // Interrupting playback in the browser stops the generation too.
         signal: req.signal,
