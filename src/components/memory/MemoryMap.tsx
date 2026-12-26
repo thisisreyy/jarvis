@@ -13,7 +13,7 @@ interface MemoryMapProps {
 const MAX_NODES = 60;
 /** Above this, names show only around the selected or hovered record. */
 const LABEL_ALL = 22;
-const PADDING = { x: 58, top: 26, bottom: 66 };
+const PADDING = { x: 58, top: 26, bottom: 76 };
 const clip = (label: string) => (label.length > 18 ? `${label.slice(0, 17)}…` : label);
 
 /** Memory as a network. Drag to pan, zoom with the buttons or a pinch, select a record to follow its links. */
