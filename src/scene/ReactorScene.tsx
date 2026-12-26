@@ -12,6 +12,7 @@ import { createDrive, type BootPhase } from './drive';
 import Effects from './Effects';
 import EnergyField from './EnergyField';
 import { createMaterials } from './materials';
+import type { Insets } from './framing';
 import OrbitalRings from './OrbitalRings';
 import Rig from './Rig';
 
@@ -20,7 +21,7 @@ interface ReactorSceneProps {
   load: number;
   phase: BootPhase;
   reducedMotion: boolean;
-  bias: number;
+  insets: Insets;
   resetToken: number;
   activePanels: Record<PanelId, boolean>;
   onSelectPanel: (id: PanelId) => void;
@@ -64,7 +65,7 @@ const ReactorScene: React.FC<ReactorSceneProps> = ({
   load,
   phase,
   reducedMotion,
-  bias,
+  insets,
   resetToken,
   activePanels,
   onSelectPanel,
@@ -140,7 +141,7 @@ const ReactorScene: React.FC<ReactorSceneProps> = ({
               load={load}
               phase={phase}
               reducedMotion={reducedMotion}
-              bias={bias}
+              insets={insets}
               resetToken={resetToken}
             >
               <ArcReactor drive={drive} materials={materials} />

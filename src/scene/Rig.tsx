@@ -3,14 +3,15 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { audioEngine } from '../audio/AudioEngine';
+import { frameEntity, type Insets } from './framing';
 import { renderStats, stage, updateDrive, type Drive, type DriveInputs } from './drive';
 import type { Materials } from './materials';
 
 interface RigProps extends DriveInputs {
   drive: Drive;
   materials: Materials;
-  /** -1 when a panel occupies the right, 1 when one occupies the left, 0 when balanced. */
-  bias: number;
+  /** Space the interface occupies, which the entity stays out of. */
+  insets: Insets;
   /** Increment to glide the camera back to its starting view. */
   resetToken: number;
   children: React.ReactNode;
@@ -19,18 +20,13 @@ interface RigProps extends DriveInputs {
 const FOV = 38;
 /** Slightly off-axis, so depth is evident before anyone touches it. */
 const HOME_DIRECTION = new THREE.Vector3(-0.24, 0.13, 1).normalize();
-const FRAMED_RADIUS = 3.75;
-const PANEL_WIDTH = 392;
-
-const homeDistance = (aspect: number) =>
-  FRAMED_RADIUS / (Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * Math.min(1, aspect * 0.92));
 
 const home = new THREE.Vector3();
 const spherical = new THREE.Spherical();
 const homeSpherical = new THREE.Spherical();
 
 /** Owns the frame loop's bookkeeping: shared drive, presence tilt, camera and lighting. */
-const Rig: React.FC<RigProps> = ({ drive, materials, bias, resetToken, children, ...inputs }) => {
+const Rig: React.FC<RigProps> = ({ drive, materials, insets, resetToken, children, ...inputs }) => {
   const { camera, size, gl } = useThree();
   const tiltRef = useRef<THREE.Group>(null);
   const controlsRef = useRef<React.ElementRef<typeof OrbitControls>>(null);
@@ -39,13 +35,14 @@ const Rig: React.FC<RigProps> = ({ drive, materials, bias, resetToken, children,
   const rimRef = useRef<THREE.DirectionalLight>(null);
   const pointer = useRef(new THREE.Vector2());
   const offset = useRef(new THREE.Vector2());
-  const returning = useRef(true);
+  /** Gliding back to the starting view, or only to the right distance, keeping the user's angle. */
+  const returning = useRef<'home' | 'distance' | null>('home');
   const lastReset = useRef(resetToken);
   const environmentLevel = useRef(-1);
   const baseEnvironment = useRef<Map<THREE.MeshStandardMaterial, number>>();
   const fps = useRef({ frames: 0, elapsed: 0 });
 
-  const distance = homeDistance(size.width / size.height);
+  const { distance, offsetX, offsetY } = frameEntity(size.width, size.height, insets, FOV);
 
   // Listened for on the window, so the entity keeps noticing the cursor while
   // it is over the interface rather than the canvas.
@@ -73,12 +70,12 @@ const Rig: React.FC<RigProps> = ({ drive, materials, bias, resetToken, children,
   useEffect(() => {
     if (lastReset.current === resetToken) return;
     lastReset.current = resetToken;
-    returning.current = true;
+    returning.current = 'home';
   }, [resetToken]);
 
-  // A new shape of window needs a new framing distance.
+  // A new window shape or a panel opening needs a new distance, but not a new angle.
   useEffect(() => {
-    returning.current = true;
+    returning.current ??= 'distance';
   }, [distance]);
 
   useFrame((_, rawDelta) => {
@@ -143,20 +140,23 @@ const Rig: React.FC<RigProps> = ({ drive, materials, bias, resetToken, children,
           Math.cos(homeSpherical.theta - spherical.theta),
         );
         const step = 1 - Math.exp(-3.2 * delta);
-        spherical.theta += turn * step;
-        spherical.phi += (homeSpherical.phi - spherical.phi) * step;
+        if (returning.current === 'home') {
+          spherical.theta += turn * step;
+          spherical.phi += (homeSpherical.phi - spherical.phi) * step;
+        }
         spherical.radius += (homeSpherical.radius - spherical.radius) * step;
         camera.position.setFromSpherical(spherical);
-        if (drive.boot >= 1 && camera.position.distanceTo(home) < 0.01) returning.current = false;
+        const remaining =
+          returning.current === 'home' ? camera.position.distanceTo(home) : Math.abs(homeSpherical.radius - spherical.radius);
+        if (drive.boot >= 1 && remaining < 0.01) returning.current = null;
       }
     }
 
     // Panels shift the lens rather than the orbit target, so the entity stays
     // the centre of rotation wherever it sits on screen.
     if (camera instanceof THREE.PerspectiveCamera) {
-      const shiftX = size.width >= 1024 ? -bias * (PANEL_WIDTH / 2) : 0;
-      offset.current.x = damp(offset.current.x, shiftX, 4, delta);
-      offset.current.y = size.height * 0.075;
+      offset.current.x = damp(offset.current.x, offsetX, 4, delta);
+      offset.current.y = damp(offset.current.y, offsetY, 4, delta);
       camera.setViewOffset(size.width, size.height, offset.current.x, offset.current.y, size.width, size.height);
     }
   }, -2);
@@ -182,7 +182,7 @@ const Rig: React.FC<RigProps> = ({ drive, materials, bias, resetToken, children,
         minPolarAngle={Math.PI * 0.08}
         maxPolarAngle={Math.PI * 0.92}
         onStart={() => {
-          returning.current = false;
+          returning.current = null;
         }}
       />
     </>

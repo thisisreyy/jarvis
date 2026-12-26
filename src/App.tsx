@@ -5,7 +5,6 @@ import BootOverlay from './components/BootOverlay';
 import Clock from './components/Clock';
 import Console from './components/Console';
 import Dock from './components/Dock';
-import ActivityList from './components/hud/ActivityList';
 import { modelRow, STATE_ROW } from './components/hud/labels';
 import TaskList from './components/hud/TaskList';
 import StatusRow from './components/hud/StatusRow';
@@ -18,12 +17,18 @@ import { useAssistant } from './hooks/useAssistant';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { useOnline } from './hooks/useOnline';
 import { isWebGLAvailable } from './lib/webgl';
+import { openTasks } from './memory/records';
 import { BOOT_SECONDS, type BootPhase } from './scene/drive';
 import ReactorScene from './scene/ReactorScene';
 import { loadPreferences, savePreferences, type Preferences } from './services/preferences';
 import type { PanelId } from './types/assistant';
 
 const CAPTION_LINGER_MS = 9000;
+/** Width a docked panel or a readout column takes, margins included. */
+const PANEL_SPACE = 420;
+/** The memory map's panel is wider. Reserved for all its tabs, so the entity stays put between them. */
+const MEMORY_SPACE = 588;
+const AMBIENT_SPACE = 312;
 const CLOSED: Record<PanelId, boolean> = { comms: false, memory: false, voice: false, systems: false };
 /** These share the left side, so only one can be open. */
 const LEFT: PanelId[] = ['memory', 'voice', 'systems'];
@@ -32,10 +37,13 @@ function App() {
   const [preferences, setPreferences] = useState(loadPreferences);
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const wide = useMediaQuery('(min-width: 1024px)');
+  const roomy = useMediaQuery('(min-width: 1240px)');
   const online = useOnline();
   const assistant = useAssistant(preferences);
   const { state, messages, greet, interrupt, records } = assistant;
-  const pending = useSyncExternalStore(records.subscribe, records.getSnapshot).proposals.length;
+  const memoryState = useSyncExternalStore(records.subscribe, records.getSnapshot);
+  const pending = memoryState.proposals.length;
+  const hasTasks = openTasks(memoryState.records).length > 0;
 
   const [phase, setPhase] = useState<BootPhase>(() =>
     preferences.startup && !reducedMotion && isWebGLAvailable() ? 'gate' : 'ready',
@@ -81,13 +89,13 @@ function App() {
   const togglePanel = useCallback(
     (id: PanelId) =>
       setOpen((previous) => {
-        // Small screens show one sheet at a time; wide ones, one per side.
-        const base = wide ? previous : CLOSED;
+        // One panel at a time until there is room for one on each side of the entity.
+        const base = roomy ? previous : CLOSED;
         const next = { ...base, [id]: !previous[id] };
         if (next[id] && LEFT.includes(id)) LEFT.forEach((other) => (next[other] = other === id));
         return next;
       }),
-    [wide],
+    [roomy],
   );
   const closePanel = (id: PanelId) => setOpen((previous) => ({ ...previous, [id]: false }));
 
@@ -110,9 +118,19 @@ function App() {
   }, [latest, state]);
 
   const leftOpen = LEFT.some((id) => open[id]);
-  const bias = (leftOpen ? 1 : 0) - (open.comms ? 1 : 0);
+  // One thing at a time: an open panel replaces the readouts instead of joining them.
+  const showAmbient = roomy && !leftOpen && !open.comms;
+  const beside = (panel: number) => (!wide ? 0 : panel || (showAmbient ? AMBIENT_SPACE : 40));
+  const insets = {
+    left: beside(open.memory ? MEMORY_SPACE : leftOpen ? PANEL_SPACE : 0),
+    right: beside(open.comms ? PANEL_SPACE : 0),
+    // A panel pushes the entity under the date unless the window is roomy.
+    top: wide && (roomy || !(leftOpen || open.comms)) ? 24 : 96,
+    bottom: wide ? 204 : 212,
+  };
   const model = modelRow(assistant.modelLink, online);
-  const caption = captionVisible && !open.comms && latest && !latest.isUser ? latest.text : '';
+  // On small screens a panel lies over the caption.
+  const caption = captionVisible && !open.comms && (wide || !leftOpen) && latest && !latest.isUser ? latest.text : '';
 
   return (
     <main className="relative h-dvh w-screen overflow-hidden bg-hull-950">
@@ -121,7 +139,7 @@ function App() {
         load={assistant.load}
         phase={phase}
         reducedMotion={reducedMotion}
-        bias={bias}
+        insets={insets}
         resetToken={resetToken}
         activePanels={open}
         onSelectPanel={togglePanel}
@@ -139,7 +157,7 @@ function App() {
         <header className="absolute inset-x-7 top-7 flex items-start justify-between lg:inset-x-10 lg:top-9">
           <div>
             <h1 className="font-display text-2xl font-medium leading-none tracking-[0.3em] text-ink">JARVIS</h1>
-            <p className="label mt-2 lg:hidden">
+            <p className={`label mt-2 ${showAmbient ? 'hidden' : ''}`}>
               {STATE_ROW[state].value}, {model.value.toLowerCase()}
             </p>
           </div>
@@ -147,7 +165,7 @@ function App() {
         </header>
 
         <AnimatePresence>
-          {wide && !leftOpen && (
+          {showAmbient && (
             <motion.aside
               key="status"
               aria-label="System status"
@@ -169,10 +187,10 @@ function App() {
               </dl>
             </motion.aside>
           )}
-          {wide && !open.comms && (
+          {showAmbient && hasTasks && (
             <motion.aside
               key="tasks"
-              aria-label="Active tasks, activity and applications"
+              aria-label="Active tasks"
               className="ambient right-10 [--turn:-7deg]"
               initial={{ opacity: 0, x: 24 }}
               animate={{ opacity: 1, x: 0 }}
@@ -181,19 +199,20 @@ function App() {
             >
               <h2 className="heading">Active tasks</h2>
               <TaskList store={records} limit={4} />
-              <h2 className="heading mt-6">Activity</h2>
-              <ActivityList limit={3} />
-              <h2 className="heading mt-6">Connected applications</h2>
-              <p className="note">None connected.</p>
             </motion.aside>
           )}
         </AnimatePresence>
 
         <div className="absolute inset-x-4 bottom-5 flex flex-col items-center gap-3 lg:bottom-8">
-          <div role="status" className="flex min-h-[3rem] max-w-[40rem] items-end px-4 text-center">
+          {/* Centred under the entity, clear of any open panel. */}
+          <div
+            role="status"
+            className="flex min-h-[3rem] items-end justify-center self-stretch px-4 text-center"
+            style={wide ? { marginLeft: insets.left, marginRight: insets.right } : undefined}
+          >
             {(assistant.notice || caption) && (
               <p
-                className={`caption ${assistant.notice ? '!text-signal-warn' : ''}`}
+                className={`caption max-w-[38rem] ${assistant.notice ? '!text-signal-warn' : ''}`}
               >
                 {assistant.notice || caption}
               </p>

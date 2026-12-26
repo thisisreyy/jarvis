@@ -112,8 +112,8 @@ const SystemsPanel: React.FC<SystemsPanelProps> = ({
               />
             ) : (
               <p className="note">
-                ElevenLabs is not connected. Set ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID on the server for a
-                streamed voice that the entity can follow by its real spectrum.
+                Using the browser’s built-in voice. For a natural one, add your ElevenLabs key to the .env file and restart.
+                Then clone your own in the Voice panel, or add a voice ID to .env as well.
               </p>
             )}
             {!streamed && voices.length > 0 && (
@@ -159,6 +159,11 @@ const SystemsPanel: React.FC<SystemsPanelProps> = ({
             />
             <Switch label="Startup sound" checked={preferences.sound} onChange={(sound) => onChange({ sound })} />
           </div>
+        </section>
+
+        <section>
+          <h3 className="heading">Connected applications</h3>
+          <p className="note">None yet.</p>
         </section>
 
         <section>
