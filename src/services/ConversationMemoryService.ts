@@ -333,7 +333,11 @@ export class ConversationMemoryService {
 
   private extractPersonalInfo(message: string): void {
     // Extract name
-    const nameMatch = message.match(/(?:my name is|i'm|i am|call me)\s+([a-zA-Z]+)/i);
+    // "I'm" and "call me" usually introduce something else ("I'm a student",
+    // "call me later"), so they only count when a capitalised word stands alone.
+    const nameMatch =
+      message.match(/\bmy name is\s+([\p{L}'-]+)/iu) ??
+      message.match(/\b(?:[Ii]['’]m|[Ii] am|[Cc]all me)\s+(\p{Lu}[\p{L}'-]+)(?=\s*(?:[.,!?]|$))/u);
     if (nameMatch && !this.userProfile.name) {
       this.userProfile.name = nameMatch[1];
     }

@@ -1,0 +1,155 @@
+import { analyseBands, follow, type Bands } from './bands';
+
+export type AudioSource = 'none' | 'microphone' | 'voice-stream' | 'word-timing';
+
+const FFT_SIZE = 1024;
+
+/**
+ * Owns the one AudioContext and turns whatever is currently audible into four
+ * smoothed numbers the scene reads each frame.
+ *
+ * Deliberately outside React: these values change every frame, and routing
+ * them through state would re-render the interface sixty times a second.
+ */
+export class AudioEngine {
+  readonly bands: Bands = { low: 0, mid: 0, high: 0, level: 0 };
+  /** Live spectrum for the HUD analyser. Only meaningful while a source is attached. */
+  readonly spectrum = new Uint8Array(FFT_SIZE / 2);
+
+  private readonly raw: Bands = { low: 0, mid: 0, high: 0, level: 0 };
+  private readonly waveform = new Uint8Array(FFT_SIZE);
+  private context: AudioContext | null = null;
+  private micAnalyser: AnalyserNode | null = null;
+  private outputAnalyser: AnalyserNode | null = null;
+  private micStream: MediaStream | null = null;
+  private micNode: MediaStreamAudioSourceNode | null = null;
+  /** Bumped on every start/stop so a late permission grant can tell it is stale. */
+  private micRequest = 0;
+  private activeOutputs = 0;
+  private wordTimed = false;
+  private wordPulse = 0;
+
+  get source(): AudioSource {
+    if (this.activeOutputs > 0) return 'voice-stream';
+    if (this.wordTimed) return 'word-timing';
+    if (this.micNode) return 'microphone';
+    return 'none';
+  }
+
+  /** Must first be called from a user gesture, or the browser keeps it suspended. */
+  async unlock(): Promise<AudioContext | null> {
+    if (typeof AudioContext === 'undefined') return null;
+    this.context ??= new AudioContext();
+    if (this.context.state === 'suspended') await this.context.resume().catch(() => undefined);
+    return this.context;
+  }
+
+  /** Resolves false when the microphone is unavailable or permission is refused. */
+  async startMicrophone(): Promise<boolean> {
+    if (this.micNode) return true;
+    if (!navigator.mediaDevices?.getUserMedia) return false;
+
+    const request = ++this.micRequest;
+    let stream: MediaStream | null = null;
+    try {
+      const context = await this.unlock();
+      if (!context) return false;
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      // Listening may have been cancelled while the permission prompt was open.
+      if (request !== this.micRequest) {
+        stream.getTracks().forEach((track) => track.stop());
+        return false;
+      }
+      this.micAnalyser ??= this.createAnalyser(context);
+      this.micStream = stream;
+      this.micNode = context.createMediaStreamSource(stream);
+      // Not connected to the destination: the user should not hear themselves.
+      this.micNode.connect(this.micAnalyser);
+      return true;
+    } catch (error) {
+      stream?.getTracks().forEach((track) => track.stop());
+      console.warn('Microphone analysis unavailable:', error);
+      return false;
+    }
+  }
+
+  stopMicrophone(): void {
+    this.micRequest++;
+    this.micNode?.disconnect();
+    this.micStream?.getTracks().forEach((track) => track.stop());
+    this.micNode = null;
+    this.micStream = null;
+  }
+
+  /** Routes a node to the speakers through the analyser. Returns a disconnect function. */
+  connectOutput(node: AudioNode): () => void {
+    const context = node.context as AudioContext;
+    if (!this.outputAnalyser) {
+      this.outputAnalyser = this.createAnalyser(context);
+      this.outputAnalyser.connect(context.destination);
+    }
+    node.connect(this.outputAnalyser);
+    this.activeOutputs++;
+    let connected = true;
+    return () => {
+      if (!connected) return;
+      connected = false;
+      this.activeOutputs--;
+      node.disconnect();
+    };
+  }
+
+  /** Browser speech exposes no audio, only word boundaries. */
+  setWordTimed(active: boolean): void {
+    this.wordTimed = active;
+    if (!active) this.wordPulse = 0;
+  }
+
+  pulseWord(length: number): void {
+    this.wordPulse = Math.min(1, 0.45 + length * 0.06);
+  }
+
+  /** Called once per rendered frame. */
+  update(delta: number): void {
+    const { raw, bands } = this;
+    raw.low = raw.mid = raw.high = raw.level = 0;
+
+    const source = this.source;
+    const analyser =
+      source === 'voice-stream'
+        ? this.outputAnalyser
+        : source === 'microphone'
+          ? this.micAnalyser
+          : null;
+
+    if (analyser && this.context) {
+      analyser.getByteFrequencyData(this.spectrum);
+      analyser.getByteTimeDomainData(this.waveform);
+      analyseBands(this.spectrum, this.waveform, this.context.sampleRate, raw);
+    } else {
+      this.spectrum.fill(0);
+      if (source === 'word-timing') {
+        raw.low = raw.level = this.wordPulse;
+        raw.mid = this.wordPulse * 0.7;
+        raw.high = this.wordPulse * 0.35;
+        this.wordPulse *= Math.exp(-7 * delta);
+      }
+    }
+
+    bands.low = follow(bands.low, raw.low, delta);
+    bands.mid = follow(bands.mid, raw.mid, delta);
+    bands.high = follow(bands.high, raw.high, delta);
+    bands.level = follow(bands.level, raw.level, delta);
+  }
+
+  private createAnalyser(context: AudioContext): AnalyserNode {
+    const analyser = context.createAnalyser();
+    analyser.fftSize = FFT_SIZE;
+    analyser.smoothingTimeConstant = 0.6;
+    return analyser;
+  }
+}
+
+export const audioEngine = new AudioEngine();

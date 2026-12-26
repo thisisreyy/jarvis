@@ -3,16 +3,11 @@
 @tailwind utilities;
 
 @layer base {
-  * {
-    box-sizing: border-box;
-  }
-
   body {
     margin: 0;
-    padding: 0;
-    font-family: 'Inter', system-ui, sans-serif;
-    background: #06070a;
-    color: #dde4ea;
+    font-family: Inter, system-ui, sans-serif;
+    background: #020304;
+    color: #e3ebf1;
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -24,125 +19,182 @@
 }
 
 @layer components {
-  /* Instrument panel: brushed dark glass with a single hairline and a real
-     top-edge highlight, rather than an outer neon halo. */
+  /* Smoked glass: a lit top edge, a faint diagonal reflection and layered
+     shadow for depth. No outer glow, and no backdrop blur: over a canvas that
+     changes every frame it is recomputed every frame, and cost a quarter of the
+     frame rate. */
   .panel {
-    background: linear-gradient(
-      180deg,
-      rgba(28, 33, 40, 0.72) 0%,
-      rgba(14, 17, 21, 0.78) 100%
-    );
-    border: 1px solid rgba(151, 178, 199, 0.13);
-    border-radius: 6px;
-    backdrop-filter: blur(14px) saturate(120%);
+    background:
+      linear-gradient(118deg, rgba(190, 220, 240, 0.07) 0%, transparent 26%),
+      linear-gradient(180deg, rgba(20, 26, 33, 0.8) 0%, rgba(8, 11, 15, 0.88) 100%);
+    border: 1px solid rgba(160, 192, 214, 0.14);
+    border-radius: 14px;
     box-shadow:
-      inset 0 1px 0 rgba(190, 214, 230, 0.09),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.5),
-      0 12px 32px -12px rgba(0, 0, 0, 0.9);
+      inset 0 1px 0 rgba(206, 230, 245, 0.16),
+      0 2px 6px rgba(0, 0, 0, 0.45),
+      0 28px 60px -20px rgba(0, 0, 0, 0.85);
   }
 
   .panel-inset {
-    background: rgba(6, 8, 11, 0.6);
-    border: 1px solid rgba(151, 178, 199, 0.08);
-    border-radius: 4px;
-    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.6);
+    background: rgba(4, 6, 9, 0.55);
+    border: 1px solid rgba(160, 192, 214, 0.1);
+    border-radius: 10px;
   }
 
-  /* Etched label text — the small caps used on real instrument faces. */
-  .etch {
-    font-family: 'IBM Plex Mono', ui-monospace, monospace;
-    font-size: 0.625rem;
-    line-height: 0.875rem;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    color: rgba(221, 228, 234, 0.42);
+  .dock-panel {
+    @apply fixed inset-x-3 bottom-[9.5rem] z-30 flex max-h-[62dvh] flex-col overflow-hidden outline-none;
+    @apply lg:inset-x-auto lg:bottom-8 lg:top-28 lg:max-h-none lg:w-[23rem];
+  }
+
+  /* Small screens lay the panel straight over the entity, so it has to cover it. */
+  @media (max-width: 1023px) {
+    .dock-panel {
+      background: rgba(10, 13, 17, 0.97);
+    }
+  }
+
+  .ambient {
+    position: absolute;
+    top: 30%;
+    width: 15.5rem;
+  }
+
+  /* The turn sits on the contents, so it does not fight the entrance animation. */
+  .ambient > * {
+    transform: perspective(900px) rotateY(var(--turn));
+  }
+
+  .console {
+    position: relative;
+    background: linear-gradient(180deg, rgba(24, 31, 39, 0.86), rgba(9, 12, 16, 0.9));
+    border: 1px solid rgba(160, 192, 214, 0.18);
+    border-radius: 999px;
+    box-shadow:
+      inset 0 1px 0 rgba(206, 230, 245, 0.16),
+      0 18px 40px -16px rgba(0, 0, 0, 0.9);
+    transition: border-color 300ms;
+  }
+
+  .console:focus-within,
+  .console[data-state='listening'] {
+    border-color: rgba(124, 200, 236, 0.6);
+  }
+
+  .control {
+    @apply flex items-center justify-center border text-ink/80 transition-colors duration-200;
+    @apply hover:text-ink disabled:cursor-not-allowed disabled:opacity-40;
+    background: linear-gradient(180deg, rgba(48, 58, 69, 0.75), rgba(18, 23, 29, 0.85));
+    border-color: rgba(160, 192, 214, 0.2);
+    box-shadow: inset 0 1px 0 rgba(206, 230, 245, 0.18);
+  }
+
+  .control:hover:not(:disabled) {
+    border-color: rgba(160, 192, 214, 0.42);
+  }
+
+  .control-lit {
+    @apply text-hull-950 hover:text-hull-950;
+    background: linear-gradient(180deg, #b6e4f7, #6fbfe4);
+    border-color: transparent;
+  }
+
+  .dock-item {
+    @apply flex items-center gap-2 rounded-full px-3.5 py-2 text-[0.8125rem] text-ink/70 transition-colors;
+    @apply hover:bg-white/5 hover:text-ink;
+  }
+
+  .dock-item[aria-expanded='true'] {
+    @apply bg-ice/15 text-ice-bright;
+  }
+
+  .icon-button {
+    @apply rounded-md p-2 text-ink/60 transition-colors hover:bg-white/5 hover:text-ink;
+  }
+
+  .text-button {
+    @apply rounded-full border border-ice/40 bg-ice/10 px-4 py-2 text-[0.8125rem] text-ice-bright transition-colors hover:bg-ice/20;
+  }
+
+  .link-button {
+    @apply rounded px-2 py-1 text-[0.8125rem] text-ink/65 underline-offset-4 transition-colors hover:text-ink hover:underline;
+  }
+
+  .heading {
+    @apply mb-3 font-display text-[0.9375rem] font-medium text-ink;
+  }
+
+  .label {
+    @apply text-[0.8125rem] leading-snug text-ink/70;
+  }
+
+  .note {
+    @apply text-[0.8125rem] leading-relaxed text-ink/65;
   }
 
   .readout {
-    font-family: 'IBM Plex Mono', ui-monospace, monospace;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0.04em;
-    color: rgba(221, 228, 234, 0.9);
+    @apply font-mono text-xs tabular-nums text-ink/90;
   }
 
-  /* Corner registration marks on the viewport frame. */
+  .caption {
+    @apply line-clamp-4 text-[1.0625rem] leading-relaxed text-ink;
+    text-shadow:
+      0 0 4px rgba(2, 3, 4, 0.95),
+      0 1px 16px rgba(2, 3, 4, 0.95);
+  }
+
+  .ring-label {
+    @apply whitespace-nowrap rounded-full bg-hull-950/80 px-3 py-1 font-display text-[0.8125rem] text-ice-bright;
+    border: 1px solid rgba(124, 200, 236, 0.4);
+  }
+
+  .select {
+    @apply min-w-0 flex-1 rounded-md bg-hull-900 px-2.5 py-1.5 text-[0.8125rem] text-ink;
+    border: 1px solid rgba(160, 192, 214, 0.2);
+  }
+
+  .slider {
+    @apply min-w-0 flex-1 cursor-pointer accent-ice;
+  }
+
+  .switch {
+    @apply relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-hull-600 transition-colors checked:bg-ice;
+  }
+
+  .switch::after {
+    content: '';
+    @apply absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-ink transition-transform;
+  }
+
+  .switch:checked::after {
+    transform: translateX(1rem);
+    background: #06070a;
+  }
+
   .frame-corner {
     position: absolute;
-    width: 22px;
-    height: 22px;
-    border-color: rgba(151, 178, 199, 0.22);
-    border-style: solid;
-    border-width: 0;
-  }
-
-  /* Backlight behind the reactor — physical bounce light, not a glow filter. */
-  .backlight {
-    background: radial-gradient(
-      circle at 50% 50%,
-      rgba(132, 182, 214, 0.16) 0%,
-      rgba(77, 120, 145, 0.06) 32%,
-      transparent 62%
-    );
+    width: 18px;
+    height: 18px;
+    border: 0 solid rgba(160, 192, 214, 0.24);
   }
 
   .vignette {
-    background: radial-gradient(
-      ellipse 110% 85% at 50% 45%,
-      transparent 40%,
-      rgba(3, 4, 6, 0.55) 78%,
-      rgba(3, 4, 6, 0.9) 100%
-    );
-  }
-
-  /* Display artifacts: fine scanlines + static grain, both very low contrast.
-     These read as "camera pointed at a screen" rather than as decoration. */
-  .scanlines {
-    background: repeating-linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.018) 0px,
-      rgba(255, 255, 255, 0.018) 1px,
-      transparent 1px,
-      transparent 3px
-    );
+    background: radial-gradient(ellipse 105% 95% at 50% 46%, transparent 48%, rgba(2, 3, 4, 0.7) 100%);
   }
 
   @keyframes lamp-breathe {
-    0%,
-    100% {
-      opacity: 1;
-    }
     50% {
       opacity: 0.45;
     }
   }
-
-  .grain {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
-    opacity: 0.035;
-    mix-blend-mode: overlay;
-  }
 }
 
-::-webkit-scrollbar {
-  width: 5px;
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(160, 192, 214, 0.25) transparent;
 }
 
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(151, 178, 199, 0.18);
-  border-radius: 3px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(151, 178, 199, 0.3);
-}
-
-button:focus-visible,
-input:focus-visible {
-  outline: 1px solid rgba(132, 182, 214, 0.7);
+:is(button, select, input[type='checkbox'], input[type='range']):focus-visible {
+  outline: 2px solid #7cc8ec;
   outline-offset: 2px;
 }
 

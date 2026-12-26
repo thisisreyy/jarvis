@@ -1,6 +1,6 @@
 import React from 'react';
 
-type Tone = 'ok' | 'warn' | 'alert' | 'idle' | 'active';
+export type Tone = 'ok' | 'warn' | 'alert' | 'idle' | 'active';
 
 interface StatusLampProps {
   tone: Tone;
