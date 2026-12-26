@@ -6,6 +6,14 @@ export interface SpeakOptions {
   rate: number;
   browserVoice: string;
   useStreamed: boolean;
+  /** The user's own voice, to be used instead of the provider's default. */
+  personal?: {
+    voiceId: string;
+    rate: number;
+    expressiveness?: number;
+    /** Called with how fast the voice spoke when the whole reply was heard. */
+    onPace: (wordsPerMinute: number) => void;
+  };
 }
 
 export type SpeechOutcome = 'streamed' | 'browser' | 'cancelled' | 'failed';
@@ -25,7 +33,15 @@ export class SpeechService {
       if (!speakable) return 'cancelled';
       if (options.useStreamed) {
         try {
-          await speakWithStream(speakable, { rate: options.rate, style: speakingStyle(speakable) }, signal);
+          const { personal } = options;
+          const rate = Math.min(1.2, Math.max(0.7, options.rate * (personal?.rate ?? 1)));
+          const seconds = await speakWithStream(
+            speakable,
+            { rate, style: speakingStyle(speakable), voiceId: personal?.voiceId, expressiveness: personal?.expressiveness },
+            signal,
+          );
+          const words = speakable.split(' ').length;
+          if (seconds > 0 && words >= 8) personal?.onPace(words / (seconds / 60) / rate);
           return signal.aborted ? 'cancelled' : 'streamed';
         } catch (error) {
           if (signal.aborted) return 'cancelled';

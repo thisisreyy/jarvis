@@ -19,6 +19,7 @@ interface SystemsPanelProps {
   mic: MicState;
   voiceInputSupported: boolean;
   voiceConfigured: boolean;
+  personalVoice: boolean;
   preferences: Preferences;
   onChange: (change: Partial<Preferences>) => void;
   onClose: () => void;
@@ -61,6 +62,7 @@ const SystemsPanel: React.FC<SystemsPanelProps> = ({
   mic,
   voiceInputSupported,
   voiceConfigured,
+  personalVoice,
   preferences,
   onChange,
   onClose,
@@ -79,7 +81,7 @@ const SystemsPanel: React.FC<SystemsPanelProps> = ({
             <StatusRow label="Language model" {...modelRow(modelLink, online)} />
             <StatusRow
               label="Voice"
-              value={!preferences.speak ? 'Muted' : streamed ? 'ElevenLabs' : browserVoiceAvailable() ? 'Browser' : 'Unsupported'}
+              value={!preferences.speak ? 'Muted' : streamed ? (personalVoice ? 'Your voice' : 'ElevenLabs') : browserVoiceAvailable() ? 'Browser' : 'Unsupported'}
               tone={preferences.speak ? 'active' : 'idle'}
             />
             <StatusRow label="Microphone" {...micRow(mic, voiceInputSupported)} />

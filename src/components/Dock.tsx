@@ -1,5 +1,5 @@
 import React from 'react';
-import { MessageSquare, Network, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { AudioLines, MessageSquare, Network, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import type { PanelId } from '../types/assistant';
 
 interface DockProps {
@@ -14,6 +14,7 @@ interface DockProps {
 const ITEMS = [
   { id: 'comms', label: 'Communications', Icon: MessageSquare },
   { id: 'memory', label: 'Memory', Icon: Network },
+  { id: 'voice', label: 'Voice', Icon: AudioLines },
   { id: 'systems', label: 'Systems', Icon: SlidersHorizontal },
 ] as const;
 

@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { audioEngine } from '../audio/AudioEngine';
 import { MemoryStore } from '../memory/MemoryStore';
 import { localDay, looksSecret, openTasks } from '../memory/records';
 import { describeOutcome, parseRememberCommand } from '../memory/rememberCommand';
 import { activityLog } from '../services/activityLog';
-import { AssistantService } from '../services/AssistantService';
+import { AssistantService, type ServerStatus } from '../services/AssistantService';
 import { ConversationMemoryService } from '../services/ConversationMemoryService';
 import { composeGreeting } from '../services/greeting';
 import { buildHistory } from '../services/history';
 import type { Preferences } from '../services/preferences';
 import { SpeechService } from '../voice/SpeechService';
+import { MicrophoneTap } from '../voiceprofile/MicrophoneTap';
+import { applyPronunciations, expressiveness, personalRate, styleNote } from '../voiceprofile/personalise';
+import { interpretStyle, mayUsePersonalVoice } from '../voiceprofile/voiceApi';
+import { VoiceProfileStore } from '../voiceprofile/VoiceProfileStore';
 import type { AssistantState, Message } from '../types/assistant';
 import { useSpeechRecognition } from './useSpeechRecognition';
 
@@ -22,7 +26,7 @@ const estimateLoad = (text: string) =>
   /\b(complex|analy[sz]e|compare|explain|plan|design)\b/i.test(text) ? 0.95 : text.length > 80 ? 0.8 : 0.5;
 
 /** Phones rarely let recognition and capture share the microphone; recognition matters more. */
-const canAnalyseMic = () => !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+export const canAnalyseMic = () => !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 let messageId = 0;
 const createMessage = (text: string, isUser: boolean): Message => ({
@@ -41,9 +45,11 @@ export function useAssistant(preferences: Preferences) {
       memory,
       records: new MemoryStore(memory.getCurrentUserId()),
       speech: new SpeechService(),
+      voice: new VoiceProfileStore(memory.getCurrentUserId()),
+      tap: new MicrophoneTap(),
     };
   });
-  const { assistant, memory, records, speech } = services;
+  const { assistant, memory, records, speech, voice, tap } = services;
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [state, setState] = useState<AssistantState>('idle');
@@ -53,21 +59,26 @@ export function useAssistant(preferences: Preferences) {
   const [mic, setMic] = useState<MicState>('off');
   const [modelLink, setModelLink] = useState<ModelLink>('checking');
   const [voiceConfigured, setVoiceConfigured] = useState(false);
+  const [server, setServer] = useState<ServerStatus | null>(null);
+
+  const { clone: currentClone, usePersonalVoice: wantsPersonal } = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
+  const personalVoice = Boolean(currentClone?.ready) && wantsPersonal && mayUsePersonalVoice(server);
 
   // Each exchange takes a number. Anything finishing under an old one is
   // stale, and must not touch state that now belongs to its successor.
   const run = useRef(0);
   const request = useRef<AbortController | null>(null);
   const statusRequest = useRef<Promise<boolean>>();
-  const settings = useRef({ preferences, voiceConfigured });
+  const settings = useRef({ preferences, voiceConfigured, server });
   useEffect(() => {
-    settings.current = { preferences, voiceConfigured };
+    settings.current = { preferences, voiceConfigured, server };
   });
 
   const checkStatus = useCallback((): Promise<boolean> => {
     statusRequest.current ??= assistant.getStatus().then((status) => {
       setModelLink(status?.model ? 'configured' : 'none');
       setVoiceConfigured(status?.voice ?? false);
+      setServer(status);
       return status?.model ?? false;
     });
     return statusRequest.current;
@@ -77,20 +88,22 @@ export function useAssistant(preferences: Preferences) {
     void checkStatus();
     return () => {
       speech.stop();
+      tap.discard();
       audioEngine.stopMicrophone();
     };
-  }, [checkStatus, speech]);
+  }, [checkStatus, speech, tap]);
 
   const claim = useCallback((): number => {
     request.current?.abort();
     request.current = null;
     speech.stop();
+    tap.discard();
     audioEngine.stopMicrophone();
     setMic('off');
     setInterim('');
     setNotice('');
     return ++run.current;
-  }, [speech]);
+  }, [speech, tap]);
 
   const settle = useCallback((token: number) => {
     if (token !== run.current) return;
@@ -100,14 +113,27 @@ export function useAssistant(preferences: Preferences) {
 
   const speak = useCallback(
     async (text: string, token: number) => {
-      const { preferences: current, voiceConfigured: streamed } = settings.current;
+      const { preferences: current, voiceConfigured: hasDefault, server: status } = settings.current;
       if (!current.speak) return;
+      const { clone, usePersonalVoice, mirror, profile, pronunciations } = voice.getSnapshot();
+      const personal = clone?.ready && usePersonalVoice && mayUsePersonalVoice(status) ? clone : null;
+      const streamed = hasDefault || personal !== null;
+      const wording = applyPronunciations(text, pronunciations);
+      voice.noteSpoken(text);
       setState('speaking');
       const finish = activityLog.start('Speaking');
-      const outcome = await speech.speak(text, {
+      const outcome = await speech.speak(wording, {
         rate: current.rate,
         browserVoice: current.browserVoice,
         useStreamed: streamed && current.preferStreamed,
+        personal: personal
+          ? {
+              voiceId: personal.voiceId,
+              rate: mirror ? personalRate(profile, personal) : 1,
+              expressiveness: (mirror ? expressiveness(profile) : null) ?? undefined,
+              onPace: (pace) => voice.noteClonePace(personal.voiceId, pace),
+            }
+          : undefined,
       });
       finish(outcome === 'failed' ? 'failed' : outcome === 'cancelled' ? 'cancelled' : 'done');
       if (token !== run.current) return;
@@ -116,7 +142,7 @@ export function useAssistant(preferences: Preferences) {
         setNotice('The ElevenLabs voice could not be reached, so the browser voice was used.');
       }
     },
-    [speech],
+    [speech, voice],
   );
 
   const send = useCallback(
@@ -136,7 +162,7 @@ export function useAssistant(preferences: Preferences) {
 
       const finish = activityLog.start('Composing a reply');
       try {
-        const { turns, recalled } = buildHistory(memory, records.getSnapshot(), text);
+        const { turns, recalled } = buildHistory(memory, records.getSnapshot(), text, new Date(), styleNote(voice.getSnapshot()));
         const reply = await assistant.getChatResponse(text, turns, controller.signal);
         if (token !== run.current) return finish('cancelled');
 
@@ -176,7 +202,7 @@ export function useAssistant(preferences: Preferences) {
         settle(token);
       }
     },
-    [assistant, claim, memory, records, settle, speak],
+    [assistant, claim, memory, records, settle, speak, voice],
   );
 
   /** Stops whatever is in progress: a reply being composed, spoken, or listened for. */
@@ -191,13 +217,31 @@ export function useAssistant(preferences: Preferences) {
     setState('listening');
     if (!canAnalyseMic()) return setMic('recognition-only');
     const analysing = await audioEngine.startMicrophone();
-    if (token === run.current) setMic(analysing ? 'analysing' : 'recognition-only');
-  }, [claim, settle, state]);
+    if (token !== run.current) return;
+    setMic(analysing ? 'analysing' : 'recognition-only');
+    if (analysing && voice.getSnapshot().learning) tap.start();
+  }, [claim, settle, state, tap, voice]);
+
+  /** The capture must be taken before sending, which switches the microphone off. */
+  const hear = useCallback(
+    (text: string, confidence: number) => {
+      const capture = tap.finish();
+      const learned = capture !== null && voice.observe(capture, text, confidence);
+      void send(text);
+      const due = learned && settings.current.server?.model ? voice.dueForInterpretation() : null;
+      if (due) {
+        void interpretStyle(due).then((result) => {
+          if (result && voice.getSnapshot().learning) voice.addInterpretation(result);
+        });
+      }
+    },
+    [send, tap, voice],
+  );
 
   const { supported: voiceInputSupported } = useSpeechRecognition({
     active: state === 'listening',
     onInterim: setInterim,
-    onFinal: (text) => void send(text),
+    onFinal: hear,
     onError: (message) => {
       interrupt();
       setNotice(message);
@@ -234,10 +278,13 @@ export function useAssistant(preferences: Preferences) {
     notice,
     mic,
     modelLink,
-    voiceConfigured,
+    voiceConfigured: voiceConfigured || personalVoice,
+    personalVoice,
     voiceInputSupported,
     memory,
     records,
+    voice,
+    server,
     send,
     interrupt,
     toggleListening,

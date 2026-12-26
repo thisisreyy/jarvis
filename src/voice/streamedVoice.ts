@@ -1,4 +1,5 @@
 import { audioEngine } from '../audio/AudioEngine';
+import { ownerHeaders } from '../voiceprofile/voiceApi';
 import type { SpeakingStyle } from './text';
 
 const MIME = 'audio/mpeg';
@@ -9,32 +10,41 @@ export class VoiceUnavailableError extends Error {}
 export interface StreamedVoiceOptions {
   rate: number;
   style: SpeakingStyle;
+  /** The user's own voice. Absent for the default one. */
+  voiceId?: string;
+  expressiveness?: number;
+}
+
+/** Asks the server for speech. Resolves only once audio is on its way. */
+export async function requestSpeech(text: string, options: StreamedVoiceOptions, signal?: AbortSignal): Promise<Response> {
+  const response = await fetch('/api/speech', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(options.voiceId ? ownerHeaders() : {}) },
+    body: JSON.stringify({ text, ...options }),
+    signal,
+  }).catch((error: unknown) => {
+    if (signal?.aborted) throw error;
+    throw new VoiceUnavailableError('Voice service unreachable');
+  });
+  if (!response.ok || !response.body) throw new VoiceUnavailableError(`Voice service: ${response.status}`);
+  return response;
 }
 
 /**
  * Plays provider speech from `/api/speech` through the analyser. Playback
  * starts as soon as enough has arrived where the browser can stream MP3;
- * elsewhere the clip is downloaded first.
+ * elsewhere the clip is downloaded first. Resolves with its length in seconds,
+ * or 0 if it was cut short.
  */
 export async function speakWithStream(
   text: string,
-  { rate, style }: StreamedVoiceOptions,
+  options: StreamedVoiceOptions,
   signal: AbortSignal,
-): Promise<void> {
+): Promise<number> {
   const context = await audioEngine.unlock();
   if (!context || context.state !== 'running') throw new VoiceUnavailableError('Audio output is blocked');
 
-  const response = await fetch('/api/speech', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ text, rate, style }),
-    signal,
-  }).catch((error: unknown) => {
-    if (signal.aborted) throw error;
-    throw new VoiceUnavailableError('Voice service unreachable');
-  });
-  if (!response.ok || !response.body) throw new VoiceUnavailableError(`Voice service: ${response.status}`);
-
+  const response = await requestSpeech(text, options, signal);
   const audio = new Audio();
   const node = context.createMediaElementSource(audio);
   const release = audioEngine.connectOutput(node);
@@ -46,7 +56,7 @@ export async function speakWithStream(
       const source = new MediaSource();
       url = URL.createObjectURL(source);
       audio.src = url;
-      feeding = feed(source, response.body, signal);
+      feeding = feed(source, response.body!, signal);
       // Failures surface through the race below; this only marks it handled.
       feeding.catch(() => undefined);
     } else {
@@ -54,6 +64,7 @@ export async function speakWithStream(
       audio.src = url;
     }
     await Promise.race([playToEnd(audio, signal), rejectionOnly(feeding)]);
+    return audio.ended ? audio.currentTime : 0;
   } catch (error) {
     if (!signal.aborted && audio.currentTime === 0) throw new VoiceUnavailableError(String(error));
     throw error;

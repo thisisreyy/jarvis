@@ -5,7 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import react from '@vitejs/plugin-react';
 
-const API_ROUTES = ['chat', 'speech', 'status'];
+const API_ROUTES = ['chat', 'speech', 'status', 'style', 'voice'];
 
 /**
  * Vite's dev server doesn't run the `api/` functions that the host executes in
@@ -22,6 +22,11 @@ function apiDevServer(): Plugin {
       // Server keys in .env have to be handed to the functions explicitly.
       const env = loadEnv(server.config.mode, server.config.root, '');
       for (const [key, value] of Object.entries(env)) process.env[key] ??= value;
+      // Lets api/_lib/owner.ts know that only this machine can reach the server.
+      // With --host, others on the network can too, and the passcode applies.
+      const { host } = server.config.server;
+      const localOnly = !host || host === 'localhost' || host === '127.0.0.1';
+      process.env.JARVIS_LOCAL_DEV = localOnly ? '1' : '';
 
       for (const route of API_ROUTES) {
         server.middlewares.use(`/api/${route}`, async (req, res) => {

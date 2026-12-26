@@ -40,6 +40,8 @@
       The ElevenLabs path is tested against stand-ins, not yet against a real account.
 - [x] **Sprint 3 — Memory.** Categorised records, relevance retrieval, edit and delete, visual map, tasks,
       approval for sensitive facts and deletions. Tested against stand-in model replies, not yet a real account.
+- [x] **Voice evolution.** Personal voice cloning, gradual learning with speaker check and versions, Voice panel.
+      Tested with synthetic speech and stand-in providers, not yet a real voice or account.
 - [ ] **Sprint 4 — Applications.** Accounts, encrypted token storage, adapter contract, tool loop with
       confirmation and audit trail. GitHub (read-only) first, then Calendar and Gmail.
 - [ ] **Sprint 5 — Workflows.** Multi-step tasks built on Sprint 4 tools.

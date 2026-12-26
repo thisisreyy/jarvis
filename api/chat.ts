@@ -1,13 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { KINDS } from '../src/memory/records';
 import { clientIp, createRateLimiter, json } from './_lib/http';
+import { MODEL } from './_lib/model';
 
 export const config = { runtime: 'edge' };
-
-/* Haiku is the cost choice for a public demo: capable enough to hold the
-   persona, cheap enough that a rate-limited demo costs pennies a month.
-   Swap this one constant to move up a tier. */
-const MODEL = 'claude-haiku-4-5';
 
 /* Responses are read aloud by speech synthesis, so brevity is a product
    requirement here rather than a cost cap — long replies make poor speech. The prompt sets
@@ -26,6 +22,7 @@ How you speak:
 - Match the moment. Be relaxed in conversation, exact and ordered for technical instructions, measured when something is important, organised and brief when briefing.
 - Lead with the answer. Never open with filler such as "Affirmative" or "Processing your request", and never close by offering further help.
 - Use British English.
+- If the context says how the user speaks, let your phrasing lean towards theirs: sentence length, directness, formality and humour. Use one of their habitual phrases only where it falls naturally, and not in most replies. Never exaggerate, never force slang, and never trade accuracy or clarity for resemblance.
 
 How you think:
 - Treat earlier turns as shared memory. Follow references back to them and do not make the user repeat themselves.

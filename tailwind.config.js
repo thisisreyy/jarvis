@@ -21,6 +21,8 @@ export default {
           dim: '#4d7891',
           bright: '#c4e8f8',
         },
+        /** The user's own voice, wherever it appears. */
+        iris: '#a596dc',
         ink: '#e3ebf1',
         signal: {
           ok: '#6fbf8f',

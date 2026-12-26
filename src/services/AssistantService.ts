@@ -14,6 +14,10 @@ export interface AssistantReply {
 export interface ServerStatus {
   model: boolean;
   voice: boolean;
+  /** A provider key exists, so a personal voice can be used even without a default one. */
+  voiceKey: boolean;
+  /** Who may use the personal voice: this machine, whoever has the passcode, or nobody. */
+  owner: 'local' | 'passcode' | 'closed';
 }
 
 /**
@@ -27,7 +31,12 @@ export class AssistantService {
       const response = await fetch('/api/status');
       if (!response.ok) return null;
       const data = (await response.json()) as Partial<ServerStatus>;
-      return { model: data.model === true, voice: data.voice === true };
+      return {
+        model: data.model === true,
+        voice: data.voice === true,
+        voiceKey: data.voiceKey === true,
+        owner: data.owner === 'local' || data.owner === 'passcode' ? data.owner : 'closed',
+      };
     } catch {
       return null;
     }

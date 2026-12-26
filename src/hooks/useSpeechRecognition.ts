@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 
 interface Options {
   active: boolean;
-  onFinal: (text: string) => void;
+  /** Confidence runs from 0 to 1, and is 0 where the browser does not give one. */
+  onFinal: (text: string, confidence: number) => void;
   onInterim: (text: string) => void;
   onError: (message: string) => void;
 }
@@ -44,7 +45,7 @@ export function useSpeechRecognition(options: Options): { supported: boolean } {
       if (!latest.current.active) return;
       const last = event.results[event.results.length - 1];
       const transcript = last[0].transcript.trim();
-      if (last.isFinal) latest.current.onFinal(transcript);
+      if (last.isFinal) latest.current.onFinal(transcript, last[0].confidence || 0);
       else latest.current.onInterim(transcript);
     };
 

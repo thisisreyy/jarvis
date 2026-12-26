@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRateLimiter } from './_lib/http';
 import speech from './speech';
 import status from './status';
+import style from './style';
+import voice from './voice';
 
 const post = (body: unknown, ip = '1.1.1.1') =>
   new Request('http://localhost/api/speech', {
@@ -14,6 +16,8 @@ beforeEach(() => {
   vi.stubEnv('ELEVENLABS_API_KEY', 'secret-key');
   vi.stubEnv('ELEVENLABS_VOICE_ID', 'voiceABC12345');
   vi.stubEnv('ELEVENLABS_MODEL_ID', '');
+  vi.stubEnv('JARVIS_LOCAL_DEV', '');
+  vi.stubEnv('JARVIS_OWNER_PASSCODE', '');
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -64,7 +68,129 @@ describe('/api/status', () => {
   it('reveals only whether providers are configured', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', '');
     const body = await status(new Request('http://localhost/api/status')).json();
-    expect(body).toEqual({ model: false, voice: true });
+    expect(body).toEqual({ model: false, voice: true, voiceKey: true, owner: 'closed' });
+    vi.stubEnv('JARVIS_OWNER_PASSCODE', 'too-short');
+    expect((await (await status(new Request('http://localhost/api/status'))).json()).owner).toBe('closed');
+  });
+});
+
+describe('the personal voice belongs to its owner', () => {
+  const PASSCODE = 'correct-horse-battery';
+  const say = (headers: Record<string, string>, extra = {}) =>
+    speech(
+      new Request('http://localhost/api/speech', {
+        method: 'POST',
+        headers: { 'x-forwarded-for': '9.9.9.9', ...headers },
+        body: JSON.stringify({ text: 'hi', voiceId: 'myOwnVoice123', ...extra }),
+      }),
+    );
+
+  it('refuses it when locked, with a wrong passcode, or from another site', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect((await say({ 'x-jarvis-owner': '' })).status).toBe(403);
+    vi.stubEnv('JARVIS_OWNER_PASSCODE', PASSCODE);
+    expect((await say({ 'x-jarvis-owner': `${PASSCODE}x` })).status).toBe(403);
+    vi.stubEnv('JARVIS_LOCAL_DEV', '1');
+    expect((await say({ 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('speaks with it for the owner, livelier for an expressive speaker', async () => {
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => new Response('mp3'));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubEnv('JARVIS_OWNER_PASSCODE', PASSCODE);
+    expect((await say({ 'x-jarvis-owner': PASSCODE }, { expressiveness: 1 })).status).toBe(200);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toContain('/myOwnVoice123/');
+    expect(JSON.parse(init.body as string).voice_settings.stability).toBeCloseTo(0.27);
+    expect((await say({ 'x-jarvis-owner': PASSCODE }, { voiceId: '../../v1/voices' })).status).toBe(400);
+  });
+});
+
+describe('/api/voice', () => {
+  const call = (query: string, init: RequestInit = {}) =>
+    voice(new Request(`http://localhost/api/voice?${query}`, { ...init, headers: { 'x-forwarded-for': '8.8.8.8', ...init.headers } }));
+  const form = (consent?: string) => {
+    const body = new FormData();
+    body.append('name', 'Me');
+    if (consent) body.append('consent', consent);
+    body.append('files', new File(['sound'], 'a.wav', { type: 'audio/wav' }));
+    return { method: 'POST', body };
+  };
+
+  it('does nothing for anyone but the owner', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    for (const [query, init] of [
+      ['action=status&id=voiceABC123', {}],
+      ['action=instant', form('own-voice')],
+      ['action=train&id=voiceABC123', { method: 'POST' }],
+    ] as const) {
+      expect((await call(query, init)).status).toBe(403);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('clones only with consent, and passes on only what the page needs', async () => {
+    vi.stubEnv('JARVIS_LOCAL_DEV', '1');
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
+      Response.json({ voice_id: 'newVoice1234', requires_verification: false, internal: 'x' }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    expect((await call('action=instant', form())).status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await (await call('action=instant', form('own-voice'))).json()).toEqual({ voiceId: 'newVoice1234', needsVerification: false });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://api.elevenlabs.io/v1/voices/add');
+    expect((init.body as FormData).getAll('files')).toHaveLength(1);
+    expect((init.body as FormData).has('consent')).toBe(false);
+  });
+
+  it('reports training and verification', async () => {
+    vi.stubEnv('JARVIS_LOCAL_DEV', '1');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          name: 'Me',
+          category: 'professional',
+          samples: [{}, {}],
+          voice_verification: { requires_verification: true, is_verified: false },
+          fine_tuning: { state: { eleven_flash_v2_5: 'fine_tuning' } },
+        }),
+      ),
+    );
+    expect(await (await call('action=status&id=voiceABC123')).json()).toEqual({
+      name: 'Me',
+      category: 'professional',
+      samples: 2,
+      needsVerification: true,
+      verified: false,
+      training: { eleven_flash_v2_5: 'fine_tuning' },
+      model: 'eleven_flash_v2_5',
+    });
+  });
+
+  it('decodes a verification image sent as JSON, and rejects malformed IDs', async () => {
+    vi.stubEnv('JARVIS_LOCAL_DEV', '1');
+    const image = 'A'.repeat(120);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(image)));
+    const response = await call('action=captcha&id=voiceABC123');
+    expect(response.headers.get('content-type')).toBe('image/png');
+    expect((await response.arrayBuffer()).byteLength).toBe(90);
+    expect((await call('action=captcha&id=../secret')).status).toBe(400);
+  });
+});
+
+describe('/api/style', () => {
+  it('needs a model and enough to go on', async () => {
+    const ask = (samples: unknown) =>
+      style(new Request('http://localhost/api/style', { method: 'POST', body: JSON.stringify({ samples }) }));
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
+    expect((await ask(['a'])).status).toBe(503);
+    vi.stubEnv('ANTHROPIC_API_KEY', 'key');
+    expect((await ask(['a', 'b'])).status).toBe(400);
   });
 });
 

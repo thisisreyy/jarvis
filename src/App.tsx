@@ -12,6 +12,7 @@ import StatusRow from './components/hud/StatusRow';
 import CommsPanel from './components/panels/CommsPanel';
 import MemoryPanel from './components/panels/MemoryPanel';
 import SystemsPanel from './components/panels/SystemsPanel';
+import VoicePanel from './components/panels/VoicePanel';
 import ViewportFrame from './components/ViewportFrame';
 import { useAssistant } from './hooks/useAssistant';
 import { useMediaQuery } from './hooks/useMediaQuery';
@@ -23,7 +24,9 @@ import { loadPreferences, savePreferences, type Preferences } from './services/p
 import type { PanelId } from './types/assistant';
 
 const CAPTION_LINGER_MS = 9000;
-const CLOSED: Record<PanelId, boolean> = { comms: false, memory: false, systems: false };
+const CLOSED: Record<PanelId, boolean> = { comms: false, memory: false, voice: false, systems: false };
+/** These share the left side, so only one can be open. */
+const LEFT: PanelId[] = ['memory', 'voice', 'systems'];
 
 function App() {
   const [preferences, setPreferences] = useState(loadPreferences);
@@ -81,8 +84,7 @@ function App() {
         // Small screens show one sheet at a time; wide ones, one per side.
         const base = wide ? previous : CLOSED;
         const next = { ...base, [id]: !previous[id] };
-        if (next[id] && id === 'memory') next.systems = false;
-        if (next[id] && id === 'systems') next.memory = false;
+        if (next[id] && LEFT.includes(id)) LEFT.forEach((other) => (next[other] = other === id));
         return next;
       }),
     [wide],
@@ -107,7 +109,7 @@ function App() {
     return () => clearTimeout(id);
   }, [latest, state]);
 
-  const leftOpen = open.memory || open.systems;
+  const leftOpen = LEFT.some((id) => open[id]);
   const bias = (leftOpen ? 1 : 0) - (open.comms ? 1 : 0);
   const model = modelRow(assistant.modelLink, online);
   const caption = captionVisible && !open.comms && latest && !latest.isUser ? latest.text : '';
@@ -161,7 +163,7 @@ function App() {
                 <StatusRow label="Model" {...model} />
                 <StatusRow
                   label="Voice"
-                  value={!preferences.speak ? 'Muted' : assistant.voiceConfigured && preferences.preferStreamed ? 'ElevenLabs' : 'Browser'}
+                  value={!preferences.speak ? 'Muted' : assistant.voiceConfigured && preferences.preferStreamed ? (assistant.personalVoice ? 'Your voice' : 'ElevenLabs') : 'Browser'}
                   tone={preferences.speak ? 'active' : 'idle'}
                 />
               </dl>
@@ -227,6 +229,15 @@ function App() {
             onClose={() => closePanel('memory')}
           />
         )}
+        {open.voice && (
+          <VoicePanel
+            key="voice"
+            store={assistant.voice}
+            server={assistant.server}
+            onQuiet={interrupt}
+            onClose={() => closePanel('voice')}
+          />
+        )}
         {open.systems && (
           <SystemsPanel
             key="systems"
@@ -236,6 +247,7 @@ function App() {
             mic={assistant.mic}
             voiceInputSupported={assistant.voiceInputSupported}
             voiceConfigured={assistant.voiceConfigured}
+            personalVoice={assistant.personalVoice}
             preferences={preferences}
             onChange={updatePreferences}
             onClose={() => closePanel('systems')}

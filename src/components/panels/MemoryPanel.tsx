@@ -316,7 +316,8 @@ const MemoryPanel: React.FC<MemoryPanelProps> = ({ memory, store, revision, onCl
             <h3 className="heading">Where it goes</h3>
             <p className="note">
               Memory is stored in this browser only. With each message, your profile, up to ten relevant records and
-              matching parts of earlier conversations are sent to the language model.
+              matching parts of earlier conversations are sent to the language model. What JARVIS learns about how you
+              speak is kept separately, in the Voice panel.
             </p>
           </section>
           <section className="space-y-3">

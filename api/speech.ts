@@ -1,4 +1,5 @@
 import { clientIp, createRateLimiter, json } from './_lib/http';
+import { isOwner } from './_lib/owner';
 
 export const config = { runtime: 'edge' };
 
@@ -21,21 +22,27 @@ export default async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
   const apiKey = process.env.ELEVENLABS_API_KEY;
-  const voiceId = process.env.ELEVENLABS_VOICE_ID;
-  if (!apiKey || !voiceId) return json({ error: 'not_configured' }, 503);
-  if (!VOICE_ID.test(voiceId)) {
-    console.error('ELEVENLABS_VOICE_ID is malformed');
-    return json({ error: 'not_configured' }, 503);
-  }
+  if (!apiKey) return json({ error: 'not_configured' }, 503);
 
   const allowed = limit(clientIp(req));
   if (!allowed.ok) return json({ error: 'rate_limited', message: allowed.reason }, 429);
 
-  let body: { text?: unknown; style?: unknown; rate?: unknown } | null;
+  let body: { text?: unknown; style?: unknown; rate?: unknown; voiceId?: unknown; expressiveness?: unknown } | null;
   try {
     body = await req.json();
   } catch {
     return json({ error: 'Invalid JSON body' }, 400);
+  }
+
+  // Any voice but the default one may be the owner's own, so only the owner may ask for it.
+  const personal = body?.voiceId !== undefined;
+  if (personal && !isOwner(req)) return json({ error: 'forbidden' }, 403);
+  const voiceId = personal ? body?.voiceId : process.env.ELEVENLABS_VOICE_ID;
+  if (!voiceId) return json({ error: 'not_configured' }, 503);
+  if (typeof voiceId !== 'string' || !VOICE_ID.test(voiceId)) {
+    if (personal) return json({ error: 'Invalid voice ID' }, 400);
+    console.error('ELEVENLABS_VOICE_ID is malformed');
+    return json({ error: 'not_configured' }, 503);
   }
 
   const text = typeof body?.text === 'string' ? body.text.trim() : '';
@@ -46,6 +53,12 @@ export default async function handler(req: Request): Promise<Response> {
     typeof body?.style === 'string' && Object.hasOwn(STYLES, body.style)
       ? STYLES[body.style as keyof typeof STYLES]
       : STYLES.conversational;
+  // A livelier speaker gets a less stable delivery, which is what allows more inflection.
+  const lively =
+    typeof body?.expressiveness === 'number' && Number.isFinite(body.expressiveness)
+      ? Math.min(1, Math.max(0, body.expressiveness))
+      : 0.5;
+  const stability = Math.min(0.85, Math.max(0.25, style.stability + (0.5 - lively) * 0.3));
   const rate = typeof body?.rate === 'number' && Number.isFinite(body.rate) ? body.rate : 1;
 
   try {
@@ -57,7 +70,7 @@ export default async function handler(req: Request): Promise<Response> {
         body: JSON.stringify({
           text,
           model_id: process.env.ELEVENLABS_MODEL_ID || DEFAULT_MODEL,
-          voice_settings: { ...style, use_speaker_boost: true, speed: Math.min(1.2, Math.max(0.7, rate)) },
+          voice_settings: { ...style, stability, use_speaker_boost: true, speed: Math.min(1.2, Math.max(0.7, rate)) },
         }),
         // Interrupting playback in the browser stops the generation too.
         signal: req.signal,

@@ -43,12 +43,14 @@
 
   .dock-panel {
     @apply fixed inset-x-3 bottom-[9.5rem] z-30 flex max-h-[62dvh] flex-col overflow-hidden outline-none;
-    @apply lg:inset-x-auto lg:bottom-8 lg:top-28 lg:max-h-none lg:w-[23rem];
+    @apply lg:inset-x-auto lg:top-28 lg:max-h-none lg:w-[23rem];
+    /* Clear of the console until the screen has room for both. */
+    @apply lg:bottom-[10.5rem] min-[1460px]:bottom-8;
   }
 
   /* Wide enough to reach the console, so it stops above it until the screen has room for both. */
   .dock-panel-wide {
-    @apply max-lg:h-[62dvh] lg:bottom-[10.5rem] lg:w-[34rem] min-[1760px]:bottom-8;
+    @apply max-lg:h-[62dvh] lg:w-[34rem] min-[1460px]:bottom-[10.5rem] min-[1760px]:bottom-8;
   }
 
   /* Small screens lay the panel straight over the entity, so it has to cover it. */

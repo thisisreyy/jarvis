@@ -28,12 +28,41 @@ export class AudioEngine {
   private activeOutputs = 0;
   private wordTimed = false;
   private wordPulse = 0;
+  private outputEndedAt = -Infinity;
 
   get source(): AudioSource {
     if (this.activeOutputs > 0) return 'voice-stream';
     if (this.wordTimed) return 'word-timing';
     if (this.micNode) return 'microphone';
     return 'none';
+  }
+
+  /** True while anything this app plays is audible. */
+  get outputActive(): boolean {
+    return this.activeOutputs > 0 || this.wordTimed;
+  }
+
+  outputWithin(milliseconds: number): boolean {
+    return this.outputActive || performance.now() - this.outputEndedAt < milliseconds;
+  }
+
+  /** A separate view of the microphone, for measurement. Null while the microphone is off. */
+  tapMicrophone(): { node: AnalyserNode; disconnect: () => void } | null {
+    const { micNode } = this;
+    if (!micNode) return null;
+    const node = micNode.context.createAnalyser();
+    node.fftSize = 2048;
+    micNode.connect(node);
+    return {
+      node,
+      disconnect: () => {
+        try {
+          micNode.disconnect(node);
+        } catch {
+          // The microphone was stopped first, which already disconnected it.
+        }
+      },
+    };
   }
 
   /** Must first be called from a user gesture, or the browser keeps it suspended. */
@@ -97,12 +126,14 @@ export class AudioEngine {
       if (!connected) return;
       connected = false;
       this.activeOutputs--;
+      this.outputEndedAt = performance.now();
       node.disconnect();
     };
   }
 
   /** Browser speech exposes no audio, only word boundaries. */
   setWordTimed(active: boolean): void {
+    if (this.wordTimed && !active) this.outputEndedAt = performance.now();
     this.wordTimed = active;
     if (!active) this.wordPulse = 0;
   }

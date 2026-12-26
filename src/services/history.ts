@@ -41,6 +41,8 @@ export function buildHistory(
   { records, settings }: Pick<MemoryState, 'records' | 'settings'>,
   message: string,
   now = new Date(),
+  /** How the user speaks, already phrased for the model. */
+  style = '',
 ): Recall {
   const moment = now.toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' });
   const profile = memory.getProfileSummary();
@@ -49,6 +51,7 @@ export function buildHistory(
 
   let context = `For context: my local time is ${moment} (${localDay(now)}).`;
   if (profile) context += ` About me, the user: ${clip(profile, 500)}`;
+  if (style) context += ` ${style}`;
   if (!settings.learn) context += ' Memory is switched off: nothing new will be stored.';
 
   let recalled = 0;
