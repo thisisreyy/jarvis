@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { KINDS } from '../src/memory/records';
 import { clientIp, createRateLimiter, json } from './_lib/http';
 
 export const config = { runtime: 'edge' };
@@ -9,8 +10,9 @@ export const config = { runtime: 'edge' };
 const MODEL = 'claude-haiku-4-5';
 
 /* Responses are read aloud by speech synthesis, so brevity is a product
-   requirement here rather than a cost cap — long replies make poor speech. */
-const MAX_TOKENS = 400;
+   requirement here rather than a cost cap — long replies make poor speech. The prompt sets
+   the length; this ceiling also has to fit the memory changes in the same JSON. */
+const MAX_TOKENS = 1000;
 
 const MAX_MESSAGE_CHARS = 2000;
 /* Two context turns plus six exchanges; see src/services/history.ts. */
@@ -30,9 +32,48 @@ How you think:
 - Disagree when you have reason to, and say why. Do not flatter.
 - Say when you are unsure. Never invent facts, figures or events.
 
-What you can do at present: converse, reason, and recall the context you are given. You have no access to the internet, live data such as weather or news, or the user's email, calendar, files, music or devices. If asked for something that needs these, say plainly that it is not connected yet. Never claim to have carried out an action.
+Your memory:
+- "remember" is for durable things the user states about themselves, their projects, people, tasks, decisions, dates, documents, or work and study. Leave it empty for questions, small talk, guesses, and anything you said yourself.
+- Give each record a short, specific label. To update or complete an existing record, reuse its exact label and kind and restate the full detail that is still true.
+- Work out dates such as "Friday" from the local time you are given. Use null when there is no date.
+- "related" lists the labels of records it belongs with, such as a task and its project.
+- Mark as sensitive anything about health, money, beliefs, sexuality, legal matters or someone else's private life. The user is asked before it is kept, so say it is waiting for their approval in Memory.
+- Never record passwords, card numbers or other credentials.
+- "forget" lists the exact labels the user asks you to forget. Nothing is deleted until they confirm in Memory, so say that rather than claiming it is gone.
+- If told memory is switched off, leave both lists empty, and say so if asked to remember something.
+
+What you can do at present: converse, reason, recall the context you are given, and keep the memory and task list described above. You have no access to the internet, live data such as weather or news, or the user's email, calendar, files, music or devices. If asked for something that needs these, say plainly that it is not connected yet. Never claim to have carried out any other action.
 
 If asked your name, it is "JARVIS", not "J.A.R.V.I.S."`;
+
+/* `reply` comes first so that it is written before, and never shortened by, the
+   memory changes. */
+const REPLY_SCHEMA = {
+  type: 'object',
+  properties: {
+    reply: { type: 'string', description: 'What you say aloud.' },
+    remember: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: [...KINDS] },
+          label: { type: 'string' },
+          detail: { type: 'string' },
+          date: { anyOf: [{ type: 'string', format: 'date' }, { type: 'null' }] },
+          done: { type: 'boolean', description: 'True only for a finished task.' },
+          related: { type: 'array', items: { type: 'string' } },
+          sensitive: { type: 'boolean' },
+        },
+        required: ['kind', 'label', 'detail', 'date', 'done', 'related', 'sensitive'],
+        additionalProperties: false,
+      },
+    },
+    forget: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['reply', 'remember', 'forget'],
+  additionalProperties: false,
+};
 
 const limit = createRateLimiter({ perMinute: 8, perDay: 500 });
 
@@ -99,15 +140,33 @@ export default async function handler(req: Request): Promise<Response> {
       temperature: 0.8,
       system: SYSTEM_PROMPT,
       messages: [...history, { role: 'user', content: message }],
+      output_config: { format: { type: 'json_schema', schema: REPLY_SCHEMA } },
     });
 
-    const reply = response.content
+    // Cut-off or declined output is not valid JSON, so no memory change is taken from it.
+    if (response.stop_reason === 'max_tokens') {
+      return json({ reply: 'That answer ran too long and was cut off. Ask me for a shorter version.' });
+    }
+    if (response.stop_reason === 'refusal') {
+      return json({ reply: "I can't help with that one." });
+    }
+
+    const text = response.content
       .filter((block): block is Anthropic.TextBlock => block.type === 'text')
       .map((block) => block.text)
-      .join('')
-      .trim();
-
-    return json({ reply: reply || "I didn't catch that — say it again?" });
+      .join('');
+    let output: { reply?: unknown; remember?: unknown; forget?: unknown };
+    try {
+      output = JSON.parse(text);
+    } catch {
+      console.error('Model output was not valid JSON; stop reason:', response.stop_reason);
+      return json({ error: 'upstream_error' }, 502);
+    }
+    const reply = typeof output.reply === 'string' ? output.reply.trim() : '';
+    return json({
+      reply: reply || "I didn't catch that — say it again?",
+      memory: { remember: output.remember, forget: output.forget },
+    });
   } catch (error) {
     if (error instanceof Anthropic.RateLimitError) {
       return json({ error: 'rate_limited', message: 'Upstream is busy. Try again shortly.' }, 429);

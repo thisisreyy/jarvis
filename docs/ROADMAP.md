@@ -38,7 +38,8 @@
 - [x] **Sprint 1 — Visual.** Entity, rings, shaders, particles, camera, HUD, panels, startup.
 - [x] **Sprint 2 — Voice.** Modular voice services, mic analysis, ElevenLabs, interruption, personality.
       The ElevenLabs path is tested against stand-ins, not yet against a real account.
-- [ ] **Sprint 3 — Memory.** Categorised records, relevance retrieval, edit and delete, visual graph.
+- [x] **Sprint 3 — Memory.** Categorised records, relevance retrieval, edit and delete, visual map, tasks,
+      approval for sensitive facts and deletions. Tested against stand-in model replies, not yet a real account.
 - [ ] **Sprint 4 — Applications.** Accounts, encrypted token storage, adapter contract, tool loop with
       confirmation and audit trail. GitHub (read-only) first, then Calendar and Gmail.
 - [ ] **Sprint 5 — Workflows.** Multi-step tasks built on Sprint 4 tools.

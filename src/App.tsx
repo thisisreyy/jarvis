@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { playStartupSound } from './audio/startupSound';
 import BootOverlay from './components/BootOverlay';
@@ -7,6 +7,7 @@ import Console from './components/Console';
 import Dock from './components/Dock';
 import ActivityList from './components/hud/ActivityList';
 import { modelRow, STATE_ROW } from './components/hud/labels';
+import TaskList from './components/hud/TaskList';
 import StatusRow from './components/hud/StatusRow';
 import CommsPanel from './components/panels/CommsPanel';
 import MemoryPanel from './components/panels/MemoryPanel';
@@ -30,7 +31,8 @@ function App() {
   const wide = useMediaQuery('(min-width: 1024px)');
   const online = useOnline();
   const assistant = useAssistant(preferences);
-  const { state, messages, greet, interrupt } = assistant;
+  const { state, messages, greet, interrupt, records } = assistant;
+  const pending = useSyncExternalStore(records.subscribe, records.getSnapshot).proposals.length;
 
   const [phase, setPhase] = useState<BootPhase>(() =>
     preferences.startup && !reducedMotion && isWebGLAvailable() ? 'gate' : 'ready',
@@ -168,7 +170,7 @@ function App() {
           {wide && !open.comms && (
             <motion.aside
               key="tasks"
-              aria-label="Active tasks and applications"
+              aria-label="Active tasks, activity and applications"
               className="ambient right-10 [--turn:-7deg]"
               initial={{ opacity: 0, x: 24 }}
               animate={{ opacity: 1, x: 0 }}
@@ -176,6 +178,8 @@ function App() {
               transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
             >
               <h2 className="heading">Active tasks</h2>
+              <TaskList store={records} limit={4} />
+              <h2 className="heading mt-6">Activity</h2>
               <ActivityList limit={3} />
               <h2 className="heading mt-6">Connected applications</h2>
               <p className="note">None connected.</p>
@@ -204,6 +208,7 @@ function App() {
           <Dock
             open={open}
             onToggle={togglePanel}
+            pending={pending}
             onResetView={isWebGLAvailable() ? () => setResetToken((token) => token + 1) : undefined}
           />
         </div>
@@ -217,6 +222,7 @@ function App() {
           <MemoryPanel
             key="memory"
             memory={assistant.memory}
+            store={records}
             revision={messages.length}
             onClose={() => closePanel('memory')}
           />

@@ -48,6 +48,8 @@ export interface UserProfile {
   lastSavedAt: Date;
 }
 
+export type ProfileFact = 'name' | 'email' | 'occupation' | 'location';
+
 export interface DeviceInfo {
   deviceId: string;
   deviceName: string;
@@ -69,6 +71,8 @@ export class ConversationMemoryService {
   private currentDeviceId: string;
   private conversationHistory: ConversationEntry[] = [];
   private userProfile!: UserProfile;
+  /** Entries usable as context during this visit but never written to storage. */
+  private readonly unsaved = new Set<string>();
 
   constructor() {
     this.currentSessionId = this.generateSessionId();
@@ -205,7 +209,7 @@ export class ConversationMemoryService {
       // Save all conversations (from all users) to maintain compatibility
       const allConversations = this.getAllStoredConversations();
       const updatedConversations = allConversations.filter(conv => conv.userId !== this.currentUserId);
-      updatedConversations.push(...this.conversationHistory);
+      updatedConversations.push(...this.conversationHistory.filter(conv => this.isStored(conv.id)));
       
       localStorage.setItem(
         ConversationMemoryService.STORAGE_KEY, 
@@ -249,7 +253,12 @@ export class ConversationMemoryService {
     }
   }
 
-  public addConversation(userMessage: string, jarvisResponse: string, context?: ConversationEntry['context']): void {
+  public addConversation(
+    userMessage: string,
+    jarvisResponse: string,
+    context?: ConversationEntry['context'],
+    { keep = true, learn = true }: { keep?: boolean; learn?: boolean } = {},
+  ): void {
     const entry: ConversationEntry = {
       id: `conv_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
       userMessage,
@@ -262,16 +271,20 @@ export class ConversationMemoryService {
     };
 
     this.conversationHistory.push(entry);
-    this.updateUserProfile(userMessage, context);
+    if (!keep) this.unsaved.add(entry.id);
+    this.updateUserProfile(userMessage, context, keep, learn);
     this.saveConversationHistory();
     this.saveUserProfile();
   }
 
-  private updateUserProfile(userMessage: string, context?: ConversationEntry['context']): void {
+  private updateUserProfile(userMessage: string, context: ConversationEntry['context'], keep: boolean, learn: boolean): void {
     // Update conversation stats
-    this.userProfile.conversationStats.totalConversations++;
-    this.userProfile.conversationStats.totalInteractions++;
-    this.userProfile.conversationStats.lastActiveDate = new Date();
+    if (keep) {
+      this.userProfile.conversationStats.totalConversations++;
+      this.userProfile.conversationStats.totalInteractions++;
+      this.userProfile.conversationStats.lastActiveDate = new Date();
+    }
+    if (!learn) return;
 
     // Extract and update topics
     const topics = this.extractTopics(userMessage);
@@ -348,17 +361,27 @@ export class ConversationMemoryService {
       this.userProfile.email = emailMatch[1];
     }
 
-    // Extract occupation
-    const jobMatch = message.match(/(?:i work as|i'm a|i am a|my job is)\s+([a-zA-Z\s]+)/i);
+    // Extract occupation. "I'm a ..." only counts when it names a role: it is
+    // just as often "I'm a bit tired" or "I'm a big fan".
+    const jobMatch =
+      message.match(/\b(?:i work as|my job is)\s+(?:an?\s+)?([a-z][a-z -]*)/i) ??
+      message.match(
+        /\b(?:i['’]m|i am)\s+an?\s+(?!(?:big|bit|little|huge)\b)((?:[a-z-]+\s+){0,3}?(?:student|nurse|chef|artist|scientist|consultant|accountant|assistant|physician|librarian|[a-z]{3,}(?:eer|cher|yer|gner|ager|oper|rcher|iter|ctor|tect|lyst|rist|logist)))\b/i,
+      );
     if (jobMatch && !this.userProfile.personalInfo.occupation) {
-      this.userProfile.personalInfo.occupation = jobMatch[1].trim();
+      this.userProfile.personalInfo.occupation = this.firstClause(jobMatch[1]);
     }
 
     // Extract location
-    const locationMatch = message.match(/(?:i live in|i'm from|i am from|located in)\s+([a-zA-Z\s,]+)/i);
+    const locationMatch = message.match(/\b(?:i live in|i['’]m from|i am from|i['’]m based in|i am based in)\s+(\p{L}[\p{L}\s,'-]*)/iu);
     if (locationMatch && !this.userProfile.personalInfo.location) {
-      this.userProfile.personalInfo.location = locationMatch[1].trim();
+      this.userProfile.personalInfo.location = this.firstClause(locationMatch[1]);
     }
+  }
+
+  /** "London and I love it" is a location followed by a remark. */
+  private firstClause(text: string): string {
+    return text.split(/\s+(?:and|but|because|for|so|which|who|where|at|with|now)\b|,\s*(?=[a-z])/)[0].replace(/[\s,]+$/, '').slice(0, 60);
   }
 
   public getRecentConversations(limit: number = ConversationMemoryService.CONTEXT_WINDOW_SIZE): ConversationEntry[] {
@@ -480,6 +503,38 @@ export class ConversationMemoryService {
     return devices.sort((a, b) => b.lastUsed.getTime() - a.lastUsed.getTime());
   }
 
+  /** False for exchanges held only for this visit. */
+  public isStored(id: string): boolean {
+    return !this.unsaved.has(id);
+  }
+
+  public deleteConversation(id: string): void {
+    this.conversationHistory = this.conversationHistory.filter(conv => conv.id !== id);
+    this.saveConversationHistory();
+  }
+
+  /** Forgets what was said, and the topic counts drawn from it, but not facts about the user. */
+  public clearConversations(): void {
+    this.conversationHistory = [];
+    this.userProfile.conversationStats = {
+      ...this.userProfile.conversationStats,
+      totalConversations: 0,
+      totalInteractions: 0,
+      favoriteTopics: {},
+    };
+    this.saveConversationHistory();
+    this.saveUserProfile();
+  }
+
+  /** Corrects a fact about the user, or forgets it when the value is empty. */
+  public setFact(field: ProfileFact, value: string): void {
+    const next = value.trim().slice(0, 100) || undefined;
+    if (field === 'name' || field === 'email') this.userProfile[field] = next;
+    else this.userProfile.personalInfo[field] = next;
+    this.saveUserProfile();
+  }
+
+  /** Erases conversations and profile alike. */
   public clearHistory(): void {
     // Only clear current user's data
     const allConversations = this.getAllStoredConversations();
@@ -500,7 +555,7 @@ export class ConversationMemoryService {
   public exportConversations(): string {
     return JSON.stringify({
       userId: this.currentUserId,
-      conversations: this.conversationHistory.filter(conv => conv.userId === this.currentUserId),
+      conversations: this.conversationHistory.filter(conv => conv.userId === this.currentUserId && this.isStored(conv.id)),
       userProfile: this.userProfile,
       deviceHistory: this.getDeviceHistory(),
       exportDate: new Date().toISOString()

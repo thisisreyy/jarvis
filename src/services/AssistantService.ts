@@ -1,3 +1,4 @@
+import { parseMemoryUpdate, type MemoryUpdate } from '../memory/records';
 import type { ConversationTurn } from './ConversationMemoryService';
 import { getDemoResponse } from './demoResponses';
 
@@ -5,6 +6,8 @@ export interface AssistantReply {
   text: string;
   /** model: a real reply. demo: scripted. limited: the server declined for now. */
   source: 'model' | 'demo' | 'limited';
+  /** Changes the model proposes to structured memory. Only with source 'model'. */
+  memory?: MemoryUpdate;
 }
 
 /** What the server says is configured. Null means it could not be reached. */
@@ -45,8 +48,8 @@ export class AssistantService {
       });
 
       if (response.ok) {
-        const data = (await response.json()) as { reply?: string };
-        if (data.reply) return { text: data.reply, source: 'model' };
+        const data = (await response.json()) as { reply?: string; memory?: unknown };
+        if (data.reply) return { text: data.reply, source: 'model', memory: parseMemoryUpdate(data.memory) };
       }
 
       // A rate-limited demo should say so plainly rather than fall back

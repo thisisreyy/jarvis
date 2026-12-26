@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../audio/AudioEngine';
+import { MemoryStore } from '../memory/MemoryStore';
+import { localDay, looksSecret, openTasks } from '../memory/records';
+import { describeOutcome, parseRememberCommand } from '../memory/rememberCommand';
 import { activityLog } from '../services/activityLog';
 import { AssistantService } from '../services/AssistantService';
 import { ConversationMemoryService } from '../services/ConversationMemoryService';
@@ -31,12 +34,16 @@ const createMessage = (text: string, isUser: boolean): Message => ({
 
 export function useAssistant(preferences: Preferences) {
   // These own persistent state (storage, audio), so they must survive renders.
-  const [services] = useState(() => ({
-    assistant: new AssistantService(),
-    memory: new ConversationMemoryService(),
-    speech: new SpeechService(),
-  }));
-  const { assistant, memory, speech } = services;
+  const [services] = useState(() => {
+    const memory = new ConversationMemoryService();
+    return {
+      assistant: new AssistantService(),
+      memory,
+      records: new MemoryStore(memory.getCurrentUserId()),
+      speech: new SpeechService(),
+    };
+  });
+  const { assistant, memory, records, speech } = services;
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [state, setState] = useState<AssistantState>('idle');
@@ -129,12 +136,13 @@ export function useAssistant(preferences: Preferences) {
 
       const finish = activityLog.start('Composing a reply');
       try {
-        const reply = await assistant.getChatResponse(text, buildHistory(memory), controller.signal);
+        const { turns, recalled } = buildHistory(memory, records.getSnapshot(), text);
+        const reply = await assistant.getChatResponse(text, turns, controller.signal);
         if (token !== run.current) return finish('cancelled');
 
         finish(
           reply.source === 'limited' ? 'failed' : 'done',
-          { model: 'Composed a reply', demo: 'Answered from the demo script', limited: 'Rate limit reached' }[
+          { model: recalled ? `Replied, ${recalled} recalled` : 'Composed a reply', demo: 'Answered from the demo script', limited: 'Rate limit reached' }[
             reply.source
           ],
         );
@@ -142,14 +150,25 @@ export function useAssistant(preferences: Preferences) {
           setModelLink((link) => (reply.source === 'model' ? 'live' : link === 'none' ? 'none' : 'failing'));
         }
 
-        setMessages((previous) => [...previous, createMessage(reply.text, false)]);
-        if (reply.source !== 'limited') {
-          memory.addConversation(text, reply.text, {
-            importance: weight > 0.7 ? 'high' : 'medium',
-            mood: /please|thank/i.test(text) ? 'formal' : 'casual',
-          });
+        let answer = reply.text;
+        const { settings: retention } = records.getSnapshot();
+        if (reply.memory) records.apply(reply.memory);
+        else if (reply.source === 'demo') {
+          const draft = parseRememberCommand(text);
+          if (draft) answer = describeOutcome(records.apply({ remember: [draft], forget: [] }), retention.learn);
         }
-        await speak(reply.text, token);
+
+        if (reply.source !== 'limited') {
+          const secret = looksSecret(text);
+          memory.addConversation(
+            text,
+            answer,
+            { importance: weight > 0.7 ? 'high' : 'medium', mood: /please|thank/i.test(text) ? 'formal' : 'casual' },
+            { keep: retention.keepHistory && !secret, learn: retention.learn && !secret },
+          );
+        }
+        setMessages((previous) => [...previous, createMessage(answer, false)]);
+        await speak(answer, token);
       } catch (error) {
         finish('cancelled');
         if (!controller.signal.aborted) console.error('Exchange failed:', error);
@@ -157,7 +176,7 @@ export function useAssistant(preferences: Preferences) {
         settle(token);
       }
     },
-    [assistant, claim, memory, settle, speak],
+    [assistant, claim, memory, records, settle, speak],
   );
 
   /** Stops whatever is in progress: a reply being composed, spoken, or listened for. */
@@ -196,12 +215,15 @@ export function useAssistant(preferences: Preferences) {
         name: memory.getUserProfile().name,
         modelConfigured,
         returning: memory.getRecentConversations(1).length > 0,
+        due: openTasks(records.getSnapshot().records)
+          .filter((task) => task.date && task.date <= localDay())
+          .map((task) => task.label),
       });
       setMessages((previous) => [...previous, createMessage(text, false)]);
       if (aloud) await speak(text, token);
       settle(token);
     },
-    [checkStatus, memory, settle, speak],
+    [checkStatus, memory, records, settle, speak],
   );
 
   return {
@@ -215,6 +237,7 @@ export function useAssistant(preferences: Preferences) {
     voiceConfigured,
     voiceInputSupported,
     memory,
+    records,
     send,
     interrupt,
     toggleListening,

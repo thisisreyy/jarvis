@@ -5,13 +5,15 @@ import { X } from 'lucide-react';
 interface DockPanelProps {
   title: string;
   side: 'left' | 'right';
+  /** Extra room on large screens. */
+  wide?: boolean;
   onClose: () => void;
   actions?: React.ReactNode;
   children: React.ReactNode;
 }
 
 /** A glass slab docked beside the entity. A sheet over the lower screen on small displays. */
-const DockPanel: React.FC<DockPanelProps> = ({ title, side, onClose, actions, children }) => {
+const DockPanel: React.FC<DockPanelProps> = ({ title, side, wide, onClose, actions, children }) => {
   const ref = useRef<HTMLElement>(null);
   const direction = side === 'left' ? -1 : 1;
 
@@ -34,7 +36,7 @@ const DockPanel: React.FC<DockPanelProps> = ({ title, side, onClose, actions, ch
         event.stopPropagation();
         onClose();
       }}
-      className={`dock-panel panel ${side === 'left' ? 'lg:left-7' : 'lg:right-7'}`}
+      className={`dock-panel panel ${wide ? 'dock-panel-wide' : ''} ${side === 'left' ? 'lg:left-7' : 'lg:right-7'}`}
       initial={{ opacity: 0, x: 40 * direction, rotateY: -14 * direction }}
       animate={{ opacity: 1, x: 0, rotateY: -3 * direction }}
       exit={{ opacity: 0, x: 30 * direction, rotateY: -10 * direction }}

@@ -9,6 +9,7 @@ import { browserVoiceAvailable } from '../../voice/browserVoice';
 import ActivityList from '../hud/ActivityList';
 import { micRow, modelRow, STATE_ROW } from '../hud/labels';
 import StatusRow from '../hud/StatusRow';
+import Switch from '../hud/Switch';
 import DockPanel from './DockPanel';
 
 interface SystemsPanelProps {
@@ -52,23 +53,6 @@ function useBrowserVoices(): SpeechSynthesisVoice[] {
   }, []);
   return voices;
 }
-
-const Toggle: React.FC<{ label: string; checked: boolean; onChange: (value: boolean) => void }> = ({
-  label,
-  checked,
-  onChange,
-}) => (
-  <label className="flex cursor-pointer items-center justify-between gap-4">
-    <span className="label">{label}</span>
-    <input
-      type="checkbox"
-      role="switch"
-      checked={checked}
-      onChange={(event) => onChange(event.target.checked)}
-      className="switch"
-    />
-  </label>
-);
 
 const SystemsPanel: React.FC<SystemsPanelProps> = ({
   state,
@@ -117,9 +101,9 @@ const SystemsPanel: React.FC<SystemsPanelProps> = ({
         <section>
           <h3 className="heading">Voice</h3>
           <div className="space-y-3.5">
-            <Toggle label="Speak replies" checked={preferences.speak} onChange={(speak) => onChange({ speak })} />
+            <Switch label="Speak replies" checked={preferences.speak} onChange={(speak) => onChange({ speak })} />
             {voiceConfigured ? (
-              <Toggle
+              <Switch
                 label="Use ElevenLabs voice"
                 checked={preferences.preferStreamed}
                 onChange={(preferStreamed) => onChange({ preferStreamed })}
@@ -166,12 +150,12 @@ const SystemsPanel: React.FC<SystemsPanelProps> = ({
         <section>
           <h3 className="heading">Startup</h3>
           <div className="space-y-3.5">
-            <Toggle
+            <Switch
               label="Play startup sequence"
               checked={preferences.startup}
               onChange={(startup) => onChange({ startup })}
             />
-            <Toggle label="Startup sound" checked={preferences.sound} onChange={(sound) => onChange({ sound })} />
+            <Switch label="Startup sound" checked={preferences.sound} onChange={(sound) => onChange({ sound })} />
           </div>
         </section>
 

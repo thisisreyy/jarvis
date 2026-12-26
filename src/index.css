@@ -46,6 +46,11 @@
     @apply lg:inset-x-auto lg:bottom-8 lg:top-28 lg:max-h-none lg:w-[23rem];
   }
 
+  /* Wide enough to reach the console, so it stops above it until the screen has room for both. */
+  .dock-panel-wide {
+    @apply max-lg:h-[62dvh] lg:bottom-[10.5rem] lg:w-[34rem] min-[1760px]:bottom-8;
+  }
+
   /* Small screens lay the panel straight over the entity, so it has to cover it. */
   @media (max-width: 1023px) {
     .dock-panel {
@@ -152,6 +157,52 @@
     border: 1px solid rgba(160, 192, 214, 0.2);
   }
 
+  .field {
+    @apply block space-y-1;
+  }
+
+  .input {
+    @apply w-full min-w-0 rounded-md bg-hull-900 px-2.5 py-1.5 text-[0.8125rem] text-ink placeholder:text-ink/50;
+    border: 1px solid rgba(160, 192, 214, 0.2);
+    color-scheme: dark;
+  }
+
+  .checkbox {
+    @apply h-4 w-4 shrink-0 cursor-pointer accent-ice;
+    color-scheme: dark;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-ink/80 transition-colors;
+    border: 1px solid rgba(160, 192, 214, 0.2);
+  }
+
+  .tab {
+    @apply rounded-full px-3 py-1.5 text-[0.8125rem] text-ink/70 transition-colors hover:text-ink;
+  }
+
+  .tab[aria-pressed='true'] {
+    @apply bg-ice/15 text-ice-bright;
+  }
+
+  .map-label {
+    @apply pointer-events-none select-none fill-ink text-xs;
+    paint-order: stroke;
+    stroke: #0a0c10;
+    stroke-width: 4px;
+    stroke-linejoin: round;
+  }
+
+  .map-node {
+    @apply cursor-pointer outline-none;
+    transition: opacity 200ms;
+  }
+
+  .map-node:focus-visible .map-disc {
+    stroke: #c4e8f8;
+    stroke-width: 3.5px;
+  }
+
   .slider {
     @apply min-w-0 flex-1 cursor-pointer accent-ice;
   }
@@ -193,7 +244,7 @@
   scrollbar-color: rgba(160, 192, 214, 0.25) transparent;
 }
 
-:is(button, select, input[type='checkbox'], input[type='range']):focus-visible {
+:is(button, select, textarea, .input, input[type='checkbox'], input[type='range']):focus-visible {
   outline: 2px solid #7cc8ec;
   outline-offset: 2px;
 }
