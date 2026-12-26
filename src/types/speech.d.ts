@@ -28,7 +28,8 @@ interface SpeechRecognition extends EventTarget {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
-  start(): void;
+  /** Browsers that cannot take a track ignore it and open the microphone themselves. */
+  start(track?: MediaStreamTrack): void;
   stop(): void;
   abort(): void;
   onresult: ((event: SpeechRecognitionEvent) => void) | null;

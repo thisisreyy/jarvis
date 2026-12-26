@@ -6,6 +6,8 @@ import Spectrum from './hud/Spectrum';
 interface ConsoleProps {
   state: AssistantState;
   interim: string;
+  /** The microphone stays on between messages. */
+  armed: boolean;
   voiceInputSupported: boolean;
   onSend: (text: string) => void;
   onToggleListening: () => void;
@@ -22,6 +24,7 @@ const PLACEHOLDER: Record<AssistantState, string> = {
 const Console: React.FC<ConsoleProps> = ({
   state,
   interim,
+  armed,
   voiceInputSupported,
   onSend,
   onToggleListening,
@@ -62,10 +65,10 @@ const Console: React.FC<ConsoleProps> = ({
         type="button"
         onClick={onToggleListening}
         disabled={!voiceInputSupported}
-        aria-pressed={listening}
-        aria-label={listening ? 'Stop listening' : 'Start listening'}
+        aria-pressed={listening || armed}
+        aria-label={armed ? 'Turn the microphone off' : listening ? 'Stop listening' : 'Start listening'}
         title={voiceInputSupported ? undefined : 'Voice input is not supported in this browser'}
-        className={`control h-11 w-11 shrink-0 rounded-full ${listening ? 'control-lit' : ''}`}
+        className={`control h-11 w-11 shrink-0 rounded-full ${listening || armed ? 'control-lit' : ''}`}
       >
         <Mic size={18} strokeWidth={1.6} />
       </button>
@@ -77,7 +80,7 @@ const Console: React.FC<ConsoleProps> = ({
           onChange={(event) => setInput(event.target.value)}
           readOnly={listening}
           maxLength={2000}
-          placeholder={PLACEHOLDER[state]}
+          placeholder={armed && state === 'idle' ? 'Just start talking, or type' : PLACEHOLDER[state]}
           aria-label="Message JARVIS"
           className="w-full bg-transparent px-2 py-2.5 text-[0.9375rem] text-ink placeholder-ink/50 outline-none"
         />

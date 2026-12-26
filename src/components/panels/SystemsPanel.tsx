@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { AudioSource } from '../../audio/AudioEngine';
 import { audioEngine } from '../../audio/AudioEngine';
-import type { MicState, ModelLink } from '../../hooks/useAssistant';
+import { canAnalyseMic, type MicState, type ModelLink } from '../../hooks/useAssistant';
 import { renderStats } from '../../scene/drive';
 import type { Preferences } from '../../services/preferences';
 import type { AssistantState } from '../../types/assistant';
@@ -20,6 +20,8 @@ interface SystemsPanelProps {
   voiceInputSupported: boolean;
   voiceConfigured: boolean;
   personalVoice: boolean;
+  /** JARVIS has been taught to recognise the user. */
+  enrolled: boolean;
   preferences: Preferences;
   onChange: (change: Partial<Preferences>) => void;
   onClose: () => void;
@@ -63,6 +65,7 @@ const SystemsPanel: React.FC<SystemsPanelProps> = ({
   voiceInputSupported,
   voiceConfigured,
   personalVoice,
+  enrolled,
   preferences,
   onChange,
   onClose,
@@ -148,6 +151,23 @@ const SystemsPanel: React.FC<SystemsPanelProps> = ({
             </label>
           </div>
         </section>
+
+        {voiceInputSupported && canAnalyseMic() && (
+          <section>
+            <h3 className="heading">Microphone</h3>
+            <div className="space-y-3.5">
+              <Switch label="Stay on after I press it" checked={preferences.handsFree} onChange={(handsFree) => onChange({ handsFree })} />
+              {preferences.handsFree && enrolled && (
+                <Switch label="Ignore other voices" checked={preferences.onlyMyVoice} onChange={(onlyMyVoice) => onChange({ onlyMyVoice })} />
+              )}
+              <p className="note">
+                {preferences.handsFree
+                  ? `Sound stays on this computer until it seems to be a voice. Your browser’s speech service then turns it into text, and anything unclear is dropped.${enrolled ? '' : ' To have other voices ignored, teach JARVIS yours in the Voice panel.'}`
+                  : 'Each press takes one message.'}
+              </p>
+            </div>
+          </section>
+        )}
 
         <section>
           <h3 className="heading">Startup</h3>

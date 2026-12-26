@@ -107,6 +107,14 @@ function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [interrupt]);
 
+  // Left on last time, so it comes back on once the interface has appeared.
+  const resume = useRef(preferences.micOn && preferences.handsFree);
+  useEffect(() => {
+    if (!interfaceVisible || !resume.current) return;
+    resume.current = false;
+    assistant.keepListening();
+  }, [assistant, interfaceVisible]);
+
   // Subtitles: the latest reply stays up while spoken and a little after.
   const latest = messages[messages.length - 1];
   useEffect(() => {
@@ -223,7 +231,8 @@ function App() {
             interim={assistant.interim}
             voiceInputSupported={assistant.voiceInputSupported}
             onSend={(text) => void assistant.send(text)}
-            onToggleListening={() => void assistant.toggleListening()}
+            armed={assistant.armed}
+            onToggleListening={() => updatePreferences({ micOn: assistant.toggleListening() })}
             onInterrupt={interrupt}
           />
           <Dock
@@ -253,7 +262,7 @@ function App() {
             key="voice"
             store={assistant.voice}
             server={assistant.server}
-            onQuiet={interrupt}
+            onQuiet={assistant.quiet}
             onClose={() => closePanel('voice')}
           />
         )}
@@ -267,6 +276,7 @@ function App() {
             voiceInputSupported={assistant.voiceInputSupported}
             voiceConfigured={assistant.voiceConfigured}
             personalVoice={assistant.personalVoice}
+            enrolled={assistant.voice.getSnapshot().speaker !== null}
             preferences={preferences}
             onChange={updatePreferences}
             onClose={() => closePanel('systems')}

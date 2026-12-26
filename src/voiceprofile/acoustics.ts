@@ -48,7 +48,7 @@ export function percentile(values: number[], share: number): number {
 
 const semitones = (hz: number, reference: number) => 12 * Math.log2(hz / reference);
 
-function downsample(samples: Float32Array, factor: number): Float32Array {
+export function downsample(samples: Float32Array, factor: number): Float32Array {
   const out = new Float32Array(Math.floor(samples.length / factor));
   for (let i = 0; i < out.length; i++) {
     let sum = 0;

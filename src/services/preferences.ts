@@ -10,6 +10,12 @@ export interface Preferences {
   browserVoice: string;
   /** Use the streamed provider voice when the server has one. */
   preferStreamed: boolean;
+  /** Pressing the microphone leaves it on, rather than taking one message. */
+  handsFree: boolean;
+  /** The microphone was left on, so it comes back on next time. */
+  micOn: boolean;
+  /** Hands-free, ignore voices that do not match the user's. */
+  onlyMyVoice: boolean;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -19,6 +25,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   rate: 1,
   browserVoice: '',
   preferStreamed: true,
+  handsFree: true,
+  micOn: false,
+  onlyMyVoice: false,
 };
 
 const KEY = 'jarvis_preferences';
@@ -29,7 +38,7 @@ export function loadPreferences(): Preferences {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Preferences> | null;
     if (!stored) return result;
-    for (const key of ['startup', 'sound', 'speak', 'preferStreamed'] as const) {
+    for (const key of ['startup', 'sound', 'speak', 'preferStreamed', 'handsFree', 'micOn', 'onlyMyVoice'] as const) {
       const value = stored[key];
       if (typeof value === 'boolean') result[key] = value;
     }

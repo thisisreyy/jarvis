@@ -6,6 +6,8 @@ interface Options {
   onFinal: (text: string, confidence: number) => void;
   onInterim: (text: string) => void;
   onError: (message: string) => void;
+  /** Audio to recognise instead of opening the microphone, where the browser allows it. */
+  track?: () => MediaStreamTrack | null;
 }
 
 const getRecognitionCtor = () =>
@@ -17,6 +19,15 @@ const ERROR_TEXT: Record<string, string> = {
   'audio-capture': 'No microphone was found.',
   network: 'Speech recognition needs a network connection.',
 };
+
+function begin(recognition: SpeechRecognition, track?: MediaStreamTrack | null): void {
+  try {
+    if (track) recognition.start(track);
+    else recognition.start();
+  } catch {
+    // Still stopping or already running: onend starts it again if it is wanted.
+  }
+}
 
 export function useSpeechRecognition(options: Options): { supported: boolean } {
   const { active } = options;
@@ -44,9 +55,13 @@ export function useSpeechRecognition(options: Options): { supported: boolean } {
       // Results still in flight when listening was cancelled are not wanted.
       if (!latest.current.active) return;
       const last = event.results[event.results.length - 1];
-      const transcript = last[0].transcript.trim();
-      if (last.isFinal) latest.current.onFinal(transcript, last[0].confidence || 0);
-      else latest.current.onInterim(transcript);
+      if (last.isFinal) return latest.current.onFinal(last[0].transcript.trim(), last[0].confidence || 0);
+      // Unsettled speech arrives in several pieces, of which the last is only the newest.
+      let unsettled = '';
+      for (let i = event.results.length - 1; i >= 0 && !event.results[i].isFinal; i--) {
+        unsettled = `${event.results[i][0].transcript.trim()} ${unsettled}`;
+      }
+      latest.current.onInterim(unsettled.trim());
     };
 
     recognition.onerror = (event) => {
@@ -57,12 +72,7 @@ export function useSpeechRecognition(options: Options): { supported: boolean } {
     };
 
     recognition.onend = () => {
-      if (!latest.current.active) return;
-      try {
-        recognition.start();
-      } catch {
-        // Already restarting; the next onend will settle it.
-      }
+      if (latest.current.active) begin(recognition, latest.current.track?.());
     };
 
     return () => {
@@ -75,15 +85,8 @@ export function useSpeechRecognition(options: Options): { supported: boolean } {
   useEffect(() => {
     const recognition = recognitionRef.current;
     if (!recognition) return;
-    if (active) {
-      try {
-        recognition.start();
-      } catch {
-        // start() throws if it is already running, which is harmless.
-      }
-    } else {
-      recognition.stop();
-    }
+    if (active) begin(recognition, latest.current.track?.());
+    else recognition.abort();
   }, [active]);
 
   return { supported };

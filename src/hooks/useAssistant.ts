@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { audioEngine } from '../audio/AudioEngine';
+import { watchForVoice } from '../audio/VoiceGate';
 import { MemoryStore } from '../memory/MemoryStore';
 import { localDay, looksSecret, openTasks } from '../memory/records';
 import { describeOutcome, parseRememberCommand } from '../memory/rememberCommand';
@@ -10,10 +11,12 @@ import { composeGreeting } from '../services/greeting';
 import { buildHistory } from '../services/history';
 import type { Preferences } from '../services/preferences';
 import { SpeechService } from '../voice/SpeechService';
-import { MicrophoneTap } from '../voiceprofile/MicrophoneTap';
+import { understood } from '../voice/understood';
+import { MicrophoneTap, type MicCapture } from '../voiceprofile/MicrophoneTap';
 import { withoutCues } from '../voiceprofile/delivery';
 import { applyPronunciations, personalDelivery, styleNote } from '../voiceprofile/personalise';
 import { interpretStyle, mayUsePersonalVoice } from '../voiceprofile/voiceApi';
+import { matchesSpeaker } from '../voiceprofile/speakerCheck';
 import { VoiceProfileStore } from '../voiceprofile/VoiceProfileStore';
 import type { AssistantState, Message } from '../types/assistant';
 import { useSpeechRecognition } from './useSpeechRecognition';
@@ -28,6 +31,11 @@ const estimateLoad = (text: string) =>
 
 /** Phones rarely let recognition and capture share the microphone; recognition matters more. */
 export const canAnalyseMic = () => !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+/** Hands-free: how long to wait for words after a voice, for a phrase to be settled, and for more to follow. */
+const FIRST_WORD_MS = 5000;
+const UNSETTLED_MS = 3500;
+const MORE_MS = 500;
 
 let messageId = 0;
 const createMessage = (text: string, isUser: boolean): Message => ({
@@ -65,6 +73,17 @@ export function useAssistant(preferences: Preferences) {
   const { clone: currentClone, usePersonalVoice: wantsPersonal } = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
   const personalVoice = Boolean(currentClone?.ready) && wantsPersonal && mayUsePersonalVoice(server);
 
+  /** Hands-free: the microphone stays on between messages. The ref is for code that outlives a render. */
+  const [armed, setArmed] = useState(false);
+  const armedRef = useRef(false);
+  const heard = useRef({ text: '', confidence: 0 });
+  const lull = useRef<ReturnType<typeof setTimeout>>();
+
+  const arm = useCallback((on: boolean) => {
+    armedRef.current = on;
+    setArmed(on);
+  }, []);
+
   // Each exchange takes a number. Anything finishing under an old one is
   // stale, and must not touch state that now belongs to its successor.
   const run = useRef(0);
@@ -88,6 +107,7 @@ export function useAssistant(preferences: Preferences) {
   useEffect(() => {
     void checkStatus();
     return () => {
+      clearTimeout(lull.current);
       speech.stop();
       tap.discard();
       audioEngine.stopMicrophone();
@@ -99,8 +119,12 @@ export function useAssistant(preferences: Preferences) {
     request.current = null;
     speech.stop();
     tap.discard();
-    audioEngine.stopMicrophone();
-    setMic('off');
+    clearTimeout(lull.current);
+    heard.current = { text: '', confidence: 0 };
+    if (!armedRef.current) {
+      audioEngine.stopMicrophone();
+      setMic('off');
+    }
     setInterim('');
     setNotice('');
     return ++run.current;
@@ -215,24 +239,83 @@ export function useAssistant(preferences: Preferences) {
   /** Stops whatever is in progress: a reply being composed, spoken, or listened for. */
   const interrupt = useCallback(() => settle(claim()), [claim, settle]);
 
-  const toggleListening = useCallback(async () => {
-    const wasListening = state === 'listening';
-    const token = claim();
-    if (wasListening) return settle(token);
+  /** Stops everything and switches the microphone off, for when something else needs it or silence. */
+  const quiet = useCallback(() => {
+    arm(false);
+    interrupt();
+  }, [arm, interrupt]);
 
+  /** Listens for one message, whether the user pressed the button or was heard to speak. */
+  const listen = useCallback(async () => {
+    const token = claim();
     setLoad(0);
     setState('listening');
     if (!canAnalyseMic()) return setMic('recognition-only');
     const analysing = await audioEngine.startMicrophone();
     if (token !== run.current) return;
     setMic(analysing ? 'analysing' : 'recognition-only');
-    if (analysing && voice.getSnapshot().learning) tap.start();
-  }, [claim, settle, state, tap, voice]);
+    if (analysing && (voice.getSnapshot().learning || (armedRef.current && settings.current.preferences.onlyMyVoice))) tap.start();
+  }, [claim, tap, voice]);
 
-  /** The capture must be taken before sending, which switches the microphone off. */
-  const hear = useCallback(
-    (text: string, confidence: number) => {
-      const capture = tap.finish();
+  /** Returns whether the microphone was left on. */
+  const toggleListening = useCallback((): boolean => {
+    if (armedRef.current || state === 'listening') {
+      quiet();
+      return false;
+    }
+    const stays = settings.current.preferences.handsFree && canAnalyseMic();
+    if (!stays) {
+      void listen();
+      return false;
+    }
+    void audioEngine.unlock();
+    arm(true);
+    interrupt();
+    return true;
+  }, [arm, interrupt, listen, quiet, state]);
+
+  /** Switches the microphone on without cutting short whatever is being said. */
+  const keepListening = useCallback(() => {
+    if (canAnalyseMic()) arm(true);
+  }, [arm]);
+
+  useEffect(() => {
+    if (armed && !preferences.handsFree) quiet();
+  }, [armed, preferences.handsFree, quiet]);
+
+  // While on and idle, sound is only watched, in this browser. A voice starts recognition.
+  useEffect(() => {
+    if (!armed || state !== 'idle') return;
+    let current = true;
+    let stop = () => {};
+    // Without a gesture the browser holds audio back until the first one.
+    const wake = () => void audioEngine.unlock();
+    window.addEventListener('pointerdown', wake);
+    window.addEventListener('keydown', wake);
+    void audioEngine.startMicrophone().then((ready) => {
+      if (!current) return;
+      if (!ready) {
+        quiet();
+        return setNotice('The microphone could not be used. Allow it in the browser’s site settings.');
+      }
+      setMic('analysing');
+      audioEngine.delayedMicrophone();
+      stop = watchForVoice(() => {
+        void listen();
+        lull.current = setTimeout(interrupt, FIRST_WORD_MS);
+      });
+    });
+    return () => {
+      current = false;
+      stop();
+      window.removeEventListener('pointerdown', wake);
+      window.removeEventListener('keydown', wake);
+    };
+  }, [armed, interrupt, listen, quiet, state]);
+
+  /** Acts on what was said, and learns from it if that is on. */
+  const deliver = useCallback(
+    (text: string, confidence: number, capture: MicCapture | null) => {
       const learned = capture !== null && voice.observe(capture, text, confidence);
       void send(text);
       const due = learned && settings.current.server?.model ? voice.dueForInterpretation() : null;
@@ -242,15 +325,59 @@ export function useAssistant(preferences: Preferences) {
         });
       }
     },
-    [send, tap, voice],
+    [send, voice],
+  );
+
+  /** Hands-free: anything unclear, or not from the user if they asked for that, is dropped without a word. */
+  const conclude = useCallback(() => {
+    const { text, confidence } = heard.current;
+    const capture = tap.finish();
+    const { speaker } = voice.getSnapshot();
+    const stranger =
+      settings.current.preferences.onlyMyVoice &&
+      speaker !== null &&
+      capture !== null &&
+      capture.prints.length > 0 &&
+      !matchesSpeaker(speaker, capture.prints);
+    if (stranger || !understood(text, confidence)) return interrupt();
+    deliver(text, confidence, capture);
+  }, [deliver, interrupt, tap, voice]);
+
+  const waitThenConclude = useCallback(
+    (milliseconds: number) => {
+      clearTimeout(lull.current);
+      lull.current = setTimeout(conclude, milliseconds);
+    },
+    [conclude],
+  );
+
+  const hear = useCallback(
+    (text: string, confidence: number) => {
+      // The capture must be taken before sending, which may switch the microphone off.
+      if (!armedRef.current) return deliver(text, confidence, tap.finish());
+      // People pause mid-thought, so a phrase waits a moment for the next one.
+      const before = heard.current;
+      heard.current = {
+        text: `${before.text} ${text}`.trim(),
+        confidence: Math.min(before.confidence || confidence, confidence || before.confidence),
+      };
+      setInterim(heard.current.text);
+      waitThenConclude(MORE_MS);
+    },
+    [deliver, tap, waitThenConclude],
   );
 
   const { supported: voiceInputSupported } = useSpeechRecognition({
     active: state === 'listening',
-    onInterim: setInterim,
+    onInterim: (text) => {
+      setInterim(`${heard.current.text} ${text}`.trim());
+      if (armedRef.current) waitThenConclude(UNSETTLED_MS);
+    },
     onFinal: hear,
+    track: () => (armedRef.current ? audioEngine.delayedMicrophone() : null),
     onError: (message) => {
-      interrupt();
+      // Left on, it would fail again at the next sound.
+      quiet();
       setNotice(message);
     },
   });
@@ -295,6 +422,9 @@ export function useAssistant(preferences: Preferences) {
     send,
     interrupt,
     toggleListening,
+    keepListening,
+    armed,
+    quiet,
     greet,
     checkStatus,
   };

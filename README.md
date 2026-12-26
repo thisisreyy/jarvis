@@ -13,6 +13,7 @@ A spatial, voice-driven assistant built around a real-time 3D entity. React, Thr
 - **Voice in, voice out.** Browser speech recognition for input; ElevenLabs or the browser's voice for output. Interrupt at any time by speaking, typing or pressing Escape.
 - **Memory you can see and edit.** Projects, people, tasks, decisions and dates become linked records on a map you can explore. Edit, link or delete any of them, or turn learning off.
 - **It asks first.** Anything that looks personal waits for your approval, and so does every deletion JARVIS suggests.
+- **It can listen hands-free.** Press the microphone once and it stays on. Sound is watched in the browser and only transcribed once it seems to be a voice; anything unclear is dropped.
 - **It can learn to sound like you.** Clone your own voice through ElevenLabs, and let JARVIS gradually learn your pace, phrasing and manner from what you say. Describe your quirks, or have your voice put on another accent. Learning is off until you switch it on; every observation can be inspected, corrected or deleted.
 - **Tasks.** Ask it to keep a task and it appears beside the entity with its deadline. The greeting mentions what is due.
 - **Honest readouts.** Nothing on screen is invented. With no keys configured it says so and answers from a script.

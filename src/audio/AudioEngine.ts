@@ -3,6 +3,8 @@ import { analyseBands, follow, type Bands } from './bands';
 export type AudioSource = 'none' | 'microphone' | 'voice-stream' | 'word-timing';
 
 const FFT_SIZE = 1024;
+/** How far back speech recognition can reach when it is started by a voice. */
+const REWIND_SECONDS = 1;
 
 /**
  * Owns the one AudioContext and turns whatever is currently audible into four
@@ -23,6 +25,7 @@ export class AudioEngine {
   private outputAnalyser: AnalyserNode | null = null;
   private micStream: MediaStream | null = null;
   private micNode: MediaStreamAudioSourceNode | null = null;
+  private delayed: MediaStreamAudioDestinationNode | null = null;
   /** Bumped on every start/stop so a late permission grant can tell it is stale. */
   private micRequest = 0;
   private activeOutputs = 0;
@@ -75,7 +78,9 @@ export class AudioEngine {
 
   /** Resolves false when the microphone is unavailable or permission is refused. */
   async startMicrophone(): Promise<boolean> {
-    if (this.micNode) return true;
+    if (this.micStream?.getAudioTracks().some((track) => track.readyState === 'live')) return true;
+    // It was unplugged since.
+    if (this.micNode) this.stopMicrophone();
     if (!navigator.mediaDevices?.getUserMedia) return false;
 
     const request = ++this.micRequest;
@@ -104,8 +109,27 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * The microphone as it was a moment ago, so that a recogniser started once a
+   * voice is noticed still hears its first word.
+   */
+  delayedMicrophone(): MediaStreamTrack | null {
+    const { micNode } = this;
+    if (!micNode) return null;
+    if (this.delayed?.stream.getAudioTracks()[0]?.readyState !== 'live') {
+      const context = micNode.context as AudioContext;
+      const delay = context.createDelay(REWIND_SECONDS);
+      delay.delayTime.value = REWIND_SECONDS;
+      this.delayed = context.createMediaStreamDestination();
+      micNode.connect(delay).connect(this.delayed);
+    }
+    return this.delayed.stream.getAudioTracks()[0] ?? null;
+  }
+
   stopMicrophone(): void {
     this.micRequest++;
+    this.delayed?.stream.getTracks().forEach((track) => track.stop());
+    this.delayed = null;
     this.micNode?.disconnect();
     this.micStream?.getTracks().forEach((track) => track.stop());
     this.micNode = null;
