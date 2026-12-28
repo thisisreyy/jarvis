@@ -1,0 +1,8 @@
+# The functions in netlify/functions serve the same handlers as api/ does on Vercel.
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"

@@ -109,7 +109,7 @@ The dev server runs the `api/` functions locally via a Vite middleware, so local
 
 ## Deploying
 
-Configured for Vercel. Import the repo, then set the variables above in the project settings. `vercel.json` handles the SPA rewrites and leaves `/api/*` to the functions runtime.
+Configured for Netlify and Vercel. Import the repo, then set the variables above in the project settings if you want live replies or voice. On Netlify, `netlify.toml` sets the build and `netlify/functions/` serves the handlers in `api/`. On Vercel, `vercel.json` handles the rewrites and `api/` runs as it is.
 
 Deploying without the key is safe — the site runs in demo mode.
 

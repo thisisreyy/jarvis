@@ -94,3 +94,6 @@ jspm_packages/
 
 # Bolt specific
 .bolt/
+
+# Netlify local state
+.netlify/
