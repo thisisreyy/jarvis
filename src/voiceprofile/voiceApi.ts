@@ -11,33 +11,44 @@ export interface CloneStatus {
   model: string;
 }
 
-const PASSCODE_KEY = 'jarvis_owner_passcode';
 /** Session storage: gone when the tab closes, so a shared machine does not keep it. */
-export const getPasscode = (): string => {
-  try {
-    return sessionStorage.getItem(PASSCODE_KEY) ?? '';
-  } catch {
-    return '';
-  }
-};
-export const setPasscode = (value: string) => sessionStorage.setItem(PASSCODE_KEY, value);
+const untilClosed = (key: string) => ({
+  get: (): string => {
+    try {
+      return sessionStorage.getItem(key) ?? '';
+    } catch {
+      return '';
+    }
+  },
+  set: (value: string) => (value ? sessionStorage.setItem(key, value) : sessionStorage.removeItem(key)),
+});
+const passcode = untilClosed('jarvis_owner_passcode');
+const visitorKey = untilClosed('jarvis_visitor_voice_key');
+export const getPasscode = passcode.get;
+export const setPasscode = passcode.set;
+/** A visitor's key to their own ElevenLabs account. The site owner's key never reaches the browser. */
+export const getVisitorKey = visitorKey.get;
+export const setVisitorKey = visitorKey.set;
+export const looksLikeVoiceKey = (value: string) => /^[A-Za-z0-9_]{20,128}$/.test(value);
 
 /** Whether this visitor may reach the personal voice at all. The server decides for certain. */
 export const mayUsePersonalVoice = (server: ServerStatus | null): boolean =>
-  server?.voiceKey === true && (server.owner === 'local' || (server.owner === 'passcode' && getPasscode() !== ''));
+  server !== null &&
+  (getVisitorKey() !== '' ||
+    (server.voiceKey && (server.owner === 'local' || (server.owner === 'passcode' && getPasscode() !== ''))));
 
 /** Ready to speak with: trained for the model in use, or for an instant clone, verified if it has to be. */
 export const isReady = (status: CloneStatus): boolean =>
   status.category === 'professional' ? status.training[status.model] === 'fine_tuned' : !status.needsVerification;
 
-export const ownerHeaders = (): Record<string, string> => {
-  const passcode = getPasscode();
-  return passcode ? { 'x-jarvis-owner': passcode } : {};
-};
+export const accessHeaders = (): Record<string, string> => ({
+  ...(getPasscode() && { 'x-jarvis-owner': getPasscode() }),
+  ...(getVisitorKey() && { 'x-visitor-voice-key': getVisitorKey() }),
+});
 
 async function call(action: string, id: string, init: RequestInit = {}): Promise<Response> {
   const query = new URLSearchParams({ action, ...(id && { id }) });
-  const response = await fetch(`/api/voice?${query}`, { ...init, headers: { ...init.headers, ...ownerHeaders() } }).catch(() => {
+  const response = await fetch(`/api/voice?${query}`, { ...init, headers: { ...init.headers, ...accessHeaders() } }).catch(() => {
     throw new Error('The server could not be reached.');
   });
   if (response.ok) return response;

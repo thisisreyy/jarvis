@@ -1,6 +1,6 @@
 import { isAccent } from '../src/voiceprofile/delivery';
 import { clientIp, createRateLimiter, json } from './_lib/http';
-import { isOwner } from './_lib/owner';
+import { isOwner, visitorKey } from './_lib/owner';
 
 export const config = { runtime: 'edge' };
 
@@ -19,15 +19,18 @@ const STYLES = {
 } as const;
 
 const limit = createRateLimiter({ perMinute: 12, perDay: 300 });
+/** Visitors with their own key spend their own credits, so they do not use up the site's allowance. */
+const visitorLimit = createRateLimiter({ perMinute: 20, perDay: 5000 });
 
 /** Streams synthesised speech from ElevenLabs, keeping the key on the server. */
 export default async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
-  const apiKey = process.env.ELEVENLABS_API_KEY;
+  const visitor = visitorKey(req);
+  const apiKey = visitor ?? process.env.ELEVENLABS_API_KEY;
   if (!apiKey) return json({ error: 'not_configured' }, 503);
 
-  const allowed = limit(clientIp(req));
+  const allowed = (visitor ? visitorLimit : limit)(clientIp(req));
   if (!allowed.ok) return json({ error: 'rate_limited', message: allowed.reason }, 429);
 
   let body: Partial<Record<'text' | 'style' | 'rate' | 'voiceId' | 'expressiveness' | 'expressive' | 'accent', unknown>> | null;
@@ -38,8 +41,9 @@ export default async function handler(req: Request): Promise<Response> {
   }
 
   // Any voice but the default one may be the owner's own, so only the owner may ask for it.
+  // A visitor's key cannot reach the owner's private voices.
   const personal = body?.voiceId !== undefined;
-  if (personal && !isOwner(req)) return json({ error: 'forbidden' }, 403);
+  if (personal && !visitor && !isOwner(req)) return json({ error: 'forbidden' }, 403);
   const voiceId = personal ? body?.voiceId : process.env.ELEVENLABS_VOICE_ID;
   if (!voiceId) return json({ error: 'not_configured' }, 503);
   if (typeof voiceId !== 'string' || !VOICE_ID.test(voiceId)) {

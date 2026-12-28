@@ -120,6 +120,45 @@ describe('the personal voice belongs to its owner', () => {
   });
 });
 
+describe('a visitor with their own ElevenLabs key', () => {
+  const KEY = 'sk_visitorvisitorvisitor1234';
+  const request = (path: string, headers: Record<string, string>, body: BodyInit) =>
+    new Request(`http://localhost/api/${path}`, { method: 'POST', headers: { 'x-forwarded-for': '7.7.7.7', ...headers }, body });
+  const speak = (headers: Record<string, string>) => speech(request('speech', headers, JSON.stringify({ text: 'hi', voiceId: 'visitorVoice1' })));
+  const usedKey = (init: RequestInit) => new Headers(init.headers).get('xi-api-key');
+
+  it('speaks and clones in their account, even where the owner has set no key', async () => {
+    vi.stubEnv('ELEVENLABS_API_KEY', '');
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => Response.json({ voice_id: 'newVoice1234' }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect((await speak({ 'x-visitor-voice-key': KEY })).status).toBe(200);
+    const form = new FormData();
+    form.append('name', 'Me');
+    form.append('consent', 'own-voice');
+    form.append('files', new File(['sound'], 'a.wav', { type: 'audio/wav' }));
+    expect(await (await voice(request('voice?action=instant', { 'x-visitor-voice-key': KEY }, form))).json()).toMatchObject({ voiceId: 'newVoice1234' });
+    expect(fetchMock.mock.calls.map(([, init]) => usedKey(init))).toEqual([KEY, KEY]);
+  });
+
+  it('never falls back to the owner’s key', async () => {
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => new Response('mp3'));
+    vi.stubGlobal('fetch', fetchMock);
+    expect((await speak({ 'x-visitor-voice-key': 'short' })).status).toBe(403);
+    expect((await speak({ 'x-visitor-voice-key': KEY, 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await speak({ 'x-visitor-voice-key': KEY });
+    expect(usedKey(fetchMock.mock.calls[0][1])).toBe(KEY);
+  });
+
+  it('never repeats or logs the key when ElevenLabs refuses', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('bad key', { status: 401 })));
+    const response = await speak({ 'x-visitor-voice-key': KEY });
+    expect(response.status).toBe(502);
+    expect((await response.text()) + JSON.stringify(log.mock.calls)).not.toContain(KEY);
+  });
+});
+
 describe('/api/voice', () => {
   const call = (query: string, init: RequestInit = {}) =>
     voice(new Request(`http://localhost/api/voice?${query}`, { ...init, headers: { 'x-forwarded-for': '8.8.8.8', ...init.headers } }));

@@ -115,8 +115,8 @@ const SystemsPanel: React.FC<SystemsPanelProps> = ({
               />
             ) : (
               <p className="note">
-                Using the browser’s built-in voice. For a natural one, add your ElevenLabs key to the .env file and restart.
-                Then clone your own in the Voice panel, or add a voice ID to .env as well.
+                Using the browser’s built-in voice. To have JARVIS sound like you, connect your ElevenLabs account in the
+                Voice panel.
               </p>
             )}
             {!streamed && voices.length > 0 && (

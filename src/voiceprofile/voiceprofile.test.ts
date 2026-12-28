@@ -5,7 +5,7 @@ import type { MicCapture } from './MicrophoneTap';
 import { onlyCues, withoutCues } from './delivery';
 import { applyPronunciations, personalDelivery, personalRate, styleNote } from './personalise';
 import { buildProfile, type Observation } from './profile';
-import { judge, peaksOf, toWav } from './recordings';
+import { judge, peaksOf, shareOut, toWav } from './recordings';
 import { enrolSpeaker, matchesSpeaker } from './speakerCheck';
 import { VoiceProfileStore } from './VoiceProfileStore';
 
@@ -249,5 +249,13 @@ describe('recordings', () => {
     expect(view.byteLength).toBe(50);
     expect([view.getUint32(24, true), view.getInt16(46, true), view.getInt16(48, true)]).toEqual([48_000, 32767, -32767]);
     expect(peaksOf(new Float32Array([0, 0.5, 0, 1]), 2)).toEqual([0.5, 1]);
+  });
+});
+
+describe('fitting recordings into a hosted upload', () => {
+  it('keeps clips in order, cuts the one that crosses the limit, and drops scraps', () => {
+    expect(shareOut([30, 60, 20], 80, 5)).toEqual([30, 50, 0]);
+    expect(shareOut([78, 60], 80, 5)).toEqual([78, 0]);
+    expect(shareOut([10, 10], 80, 5)).toEqual([10, 10]);
   });
 });

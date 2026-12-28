@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { ServerStatus } from '../../services/AssistantService';
-import { judge, recordings, toFile, toWav, type Recording } from '../../voiceprofile/recordings';
-import { isReady, mayUsePersonalVoice, setPasscode, voiceApi, type CloneStatus } from '../../voiceprofile/voiceApi';
+import { judge, recordings, toFile, toHostedFiles, toWav, type Recording } from '../../voiceprofile/recordings';
+import { getVisitorKey, isReady, mayUsePersonalVoice, setPasscode, setVisitorKey, voiceApi, type CloneStatus } from '../../voiceprofile/voiceApi';
 import type { Clone, VoiceProfileStore, VoiceState } from '../../voiceprofile/VoiceProfileStore';
 import { VoiceRecorder } from '../../voiceprofile/VoiceRecorder';
 import Confirm from '../hud/Confirm';
 import StatusRow from '../hud/StatusRow';
+import VisitorKey from './VisitorKey';
 import { LiveWaveform } from './Waveform';
 
 interface CloneSetupProps {
@@ -45,6 +46,7 @@ const CloneSetup: React.FC<CloneSetupProps> = ({ store, state, server, items, on
   const [disconnecting, setDisconnecting] = useState(false);
   const recorder = useRef<VoiceRecorder | null>(null);
   const allowed = mayUsePersonalVoice(server);
+  const visiting = getVisitorKey() !== '';
 
   useEffect(() => () => recorder.current?.cancel(), []);
   useEffect(() => () => void (captcha && URL.revokeObjectURL(captcha)), [captcha]);
@@ -90,49 +92,51 @@ const CloneSetup: React.FC<CloneSetupProps> = ({ store, state, server, items, on
   }, [allowed, check, id, kind]);
 
   if (!server) return <p className="note">The server could not be reached, so the voice service is unknown.</p>;
-  if (!server.voiceKey) {
-    return (
-      <div className="space-y-2">
-        <dl className="space-y-2.5">
-          <StatusRow label="Provider" value="ElevenLabs, not connected" tone="idle" />
-          <StatusRow label="Voice ID" value={clone ? 'Saved' : 'None'} tone="idle" />
-        </dl>
-        <p className="note">
-          Add ELEVENLABS_API_KEY to the .env file on the server and restart it. You can already make recordings and let
-          JARVIS learn how you speak.
-        </p>
-      </div>
-    );
-  }
   if (!allowed) {
-    return server.owner === 'closed' ? (
-      <p className="note">
-        Your personal voice is locked on this site, so that visitors cannot speak as you. Set JARVIS_OWNER_PASSCODE on the
-        server, with at least 12 characters, to unlock it.
-      </p>
-    ) : (
-      <form
-        className="flex gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setPasscode(code);
-          // Nothing else re-reads the passcode.
+    const connect = (
+      <VisitorKey
+        returning={clone !== null}
+        onConnect={(key) => {
+          setVisitorKey(key);
+          setProblem('');
+          // Nothing else re-reads the key.
           store.update({});
         }}
-      >
-        <input
-          type="password"
-          autoComplete="off"
-          value={code}
-          onChange={(event) => setCode(event.target.value)}
-          placeholder="Owner passcode"
-          aria-label="Owner passcode"
-          className="input"
-        />
-        <button className="text-button shrink-0" disabled={!code}>
-          Unlock
-        </button>
-      </form>
+      />
+    );
+    return !server.voiceKey || server.owner === 'closed' ? (
+      <div className="space-y-4">
+        {connect}
+        {server.owner === 'local' && (
+          <p className="note">Running JARVIS yourself? Put ELEVENLABS_API_KEY in the .env file instead, and restart.</p>
+        )}
+      </div>
+    ) : (
+      <div className="space-y-5">
+        {connect}
+        <form
+          className="flex gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setPasscode(code);
+            // Nothing else re-reads the passcode.
+            store.update({});
+          }}
+        >
+          <input
+            type="password"
+            autoComplete="off"
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            placeholder="Owner passcode"
+            aria-label="Owner passcode"
+            className="input"
+          />
+          <button className="text-button shrink-0" disabled={!code}>
+            Unlock
+          </button>
+        </form>
+      </div>
     );
   }
 
@@ -147,7 +151,20 @@ const CloneSetup: React.FC<CloneSetupProps> = ({ store, state, server, items, on
           {problem}
         </p>
       )}
-      {server.owner === 'passcode' && (
+      {visiting && (
+        <button
+          onClick={() => {
+            setVisitorKey('');
+            setStatus(null);
+            setProblem('');
+            store.update({});
+          }}
+          className="link-button -ml-2"
+        >
+          Forget my key
+        </button>
+      )}
+      {!visiting && server.owner === 'passcode' && (
         <button
           onClick={() => {
             setPasscode('');
@@ -213,7 +230,7 @@ const CloneSetup: React.FC<CloneSetupProps> = ({ store, state, server, items, on
               disabled={!consent || !name.trim() || seconds < 30 || busy !== ''}
               onClick={() =>
                 void attempt('Creating your voice', async () => {
-                  const made = await voiceApi.createInstant(name, chosen.map(toFile));
+                  const made = await voiceApi.createInstant(name, server.owner === 'local' ? chosen.map(toFile) : await toHostedFiles(chosen));
                   store.update({ clone: { voiceId: made.voiceId, kind: 'instant', ready: !made.needsVerification } });
                 })
               }
@@ -221,8 +238,11 @@ const CloneSetup: React.FC<CloneSetupProps> = ({ store, state, server, items, on
             >
               {busy || 'Create an instant clone'}
             </button>
-            <p className="note">Ready within moments. Needs at least 30 seconds here; one to two minutes sounds better.</p>
+            <p className="note">
+              Ready within moments. Needs at least 30 seconds here; {server.owner === 'local' ? 'one to two minutes sounds better' : 'about 80 seconds is ideal, and anything past that is left out'}.
+            </p>
           </div>
+          {!visiting && (
           <div className="space-y-2">
             <div className="flex items-center gap-3">
               <button
@@ -249,6 +269,7 @@ const CloneSetup: React.FC<CloneSetupProps> = ({ store, state, server, items, on
               verification, and usually three to six hours of training.
             </p>
           </div>
+          )}
         </div>
         <form
           className="space-y-2"

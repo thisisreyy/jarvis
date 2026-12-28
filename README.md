@@ -35,7 +35,7 @@ The browser never holds a provider credential. It talks only to this app's own f
 ```
 browser ──▶ /api/chat    ──▶ Claude (Haiku 4.5)      no key: scripted replies
         ──▶ /api/speech  ──▶ ElevenLabs (streamed)   no key: browser voice
-        ──▶ /api/voice   ──▶ ElevenLabs cloning      owner only
+        ──▶ /api/voice   ──▶ ElevenLabs cloning      owner, or a visitor's own key
         ──▶ /api/style   ──▶ Claude, describing manner from transcripts
         ──▶ /api/status      what is configured
 ```
@@ -61,7 +61,8 @@ Design notes worth calling out:
 - **It never learns from itself.** Learning accepts only a capture object that the microphone code alone can create. It is refused if JARVIS made a sound during it, repeats what JARVIS just said, contains something private, is noisy, or does not match your enrolled voice.
 - **Measured is not inferred.** Pitch, pace, pauses and word counts are computed in the browser. Claude sees only transcripts and judges only manner, and the interface labels which is which. Accent and pronunciation are not measured; the clone carries them.
 - **The profile is derived, not stored.** It is recomputed from its observations, so deleting one removes its influence, and any earlier version can be restored.
-- **Your voice is yours.** A cloned voice answers only on your own machine, or to a passcode once deployed.
+- **Your voice is yours.** The owner's cloned voice answers only on their own machine, or to a passcode once deployed.
+- **Visitors bring their own.** On a deployed site anyone can clone their voice with their own ElevenLabs key. It is held in session storage until the tab closes, passes through the server with each request, and is never stored or logged there.
 - **Animation never touches React.** Per-frame values live in one mutable object that the scene reads directly, so sixty updates a second cause no renders.
 - **Quality adapts.** Sustained low frame rates lower the resolution, then switch effects off.
 - **Word timing versus spectrum.** Browsers give no access to the audio of their built-in voice, so with that voice the entity follows word-boundary events. Only a streamed voice can be followed by its actual spectrum. The Systems panel shows which is in use.
@@ -129,7 +130,7 @@ Chrome and Edge are best supported. Speech **recognition** is unavailable in Fir
 - Speaker recognition is approximate. With eight synthetic voices it accepted the right one in 39 of 39 clips and a wrong one in 10 of 273, always a similar voice. It keeps the profile clean; it is not a security check.
 - Voice learning needs a computer: phones do not share the microphone with speech recognition. Reading manner needs a Claude key.
 - Recordings and the voice profile, including the transcripts it learned from, stay unencrypted in this browser.
-- Vercel limits uploads to about 4.5 MB, so create a clone from a local copy.
+- Hosts limit uploads to about 4.5 MB, so on a deployed site an instant clone uses about 80 seconds of audio at 24 kHz, and professional clones need a local copy.
 - No external applications are connected yet. See the [roadmap](docs/ROADMAP.md).
 - On phones the microphone goes to speech recognition only, so the entity does not follow your voice there.
 - Rate limiting is per-instance in memory (see Architecture).
