@@ -1,18 +1,19 @@
 /* Scripted fallback used when the backend has no API key configured or the
    demo's rate limit is spent. The interface stays fully explorable instead of
    showing an error, which matters for a deployed portfolio demo. Responses are
-   written in the same voice as the system prompt so the illusion holds. */
+   written in the same voice as the system prompt, but never claim data or
+   readings that do not exist. */
 
 interface DemoRule {
   match: RegExp;
-  replies: string[];
+  replies: string[] | (() => string[]);
 }
 
 const RULES: DemoRule[] = [
   {
     match: /\b(hello|hi|hey|good (morning|afternoon|evening))\b/i,
     replies: [
-      'Good to see you. Systems are green across the board.',
+      'Good to see you. I should mention that I am on scripted responses until a model is connected.',
       'Online and listening. What are we working on?',
     ],
   },
@@ -25,19 +26,18 @@ const RULES: DemoRule[] = [
   {
     match: /\b(status|diagnostic|system|report)\b/i,
     replies: [
-      'All systems nominal. Reactor output steady at 1.21 gigawatts, thermal load well inside tolerance.',
-      'Everything is running clean. No faults logged since the last cycle.',
+      'The interface is running normally, but no language model is connected, so I am working from a script. The Systems panel shows exactly what is available.',
     ],
   },
   {
     match: /\b(weather|temperature|forecast)\b/i,
     replies: [
-      "Clear skies, seventy-two degrees, wind light out of the west. Good flying conditions, if you're asking.",
+      'I have no weather source connected, and I would rather say so than guess. A window remains the most reliable instrument available.',
     ],
   },
   {
     match: /\b(time|date|what day)\b/i,
-    replies: ['Local time is on the display to your lower right. You are, as usual, running late.'],
+    replies: () => [`It is ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} on ${new Date().toLocaleDateString('en-GB', { weekday: 'long' })}.`],
   },
   {
     match: /\b(reactor|arc|power|energy)\b/i,
@@ -62,7 +62,8 @@ let fallbackIndex = 0;
 export function getDemoResponse(message: string): string {
   for (const rule of RULES) {
     if (rule.match.test(message)) {
-      return rule.replies[Math.floor(Math.random() * rule.replies.length)];
+      const replies = typeof rule.replies === 'function' ? rule.replies() : rule.replies;
+      return replies[Math.floor(Math.random() * replies.length)];
     }
   }
   // Cycle rather than randomise so a visitor sending several unmatched

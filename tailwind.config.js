@@ -4,7 +4,7 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        display: ['"Inter Tight"', 'Inter', 'sans-serif'],
+        display: ['Saira', 'Inter', 'sans-serif'],
         sans: ['Inter', 'system-ui', 'sans-serif'],
         mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
       },
@@ -17,22 +17,19 @@ export default {
           600: '#242932',
         },
         ice: {
-          DEFAULT: '#84b6d6',
+          DEFAULT: '#7cc8ec',
           dim: '#4d7891',
-          bright: '#b9dcf0',
+          bright: '#c4e8f8',
         },
+        /** The user's own voice, wherever it appears. */
+        iris: '#a596dc',
+        ink: '#e3ebf1',
         signal: {
           ok: '#6fbf8f',
           warn: '#d3a04e',
           alert: '#d1614e',
           idle: '#63707d',
         },
-      },
-      fontSize: {
-        '2xs': ['0.625rem', { lineHeight: '0.875rem' }],
-      },
-      letterSpacing: {
-        hud: '0.18em',
       },
       transitionTimingFunction: {
         instrument: 'cubic-bezier(0.16, 1, 0.3, 1)',

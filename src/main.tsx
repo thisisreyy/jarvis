@@ -9,13 +9,13 @@ import './index.css';
 const AppCrashed = (
   <div className="flex h-screen w-screen items-center justify-center bg-hull-950 p-8">
     <div className="panel max-w-sm px-6 py-5 text-center">
-      <p className="etch">System fault</p>
-      <p className="mt-3 text-sm text-[#dde4ea]/70">
+      <p className="heading !mb-0">System fault</p>
+      <p className="mt-3 text-sm text-ink/75">
         The interface failed to start. Reloading usually clears it.
       </p>
       <button
         onClick={() => window.location.reload()}
-        className="mt-4 rounded border border-ice/30 bg-ice/10 px-4 py-2 text-xs text-ice transition-colors hover:bg-ice/20"
+        className="text-button mt-4"
       >
         Reload
       </button>

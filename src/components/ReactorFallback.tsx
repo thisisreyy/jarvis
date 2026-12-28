@@ -6,7 +6,7 @@ import React from 'react';
  * schematic view rather than a broken canvas.
  */
 const ReactorFallback: React.FC<{ reason?: string }> = ({ reason }) => (
-  <div className="absolute inset-0 z-10 flex items-center justify-center">
+  <div className="absolute inset-0 z-10 flex items-center justify-center pb-[16vh]">
     <div className="flex flex-col items-center gap-6">
       <div className="relative h-56 w-56">
         <div className="absolute inset-0 rounded-full border border-[rgba(151,178,199,0.28)]" />
@@ -33,10 +33,9 @@ const ReactorFallback: React.FC<{ reason?: string }> = ({ reason }) => (
       </div>
 
       <div className="max-w-xs text-center">
-        <p className="etch">Reactor visualisation offline</p>
-        <p className="etch mt-2 !tracking-normal !text-[#dde4ea]/30">
-          {reason ?? 'This browser has no WebGL support available.'} Voice and chat remain fully
-          operational.
+        <p className="heading !mb-0">3D view unavailable</p>
+        <p className="note mt-2">
+          {reason ?? 'This browser has no WebGL support available.'} Voice and chat still work.
         </p>
       </div>
     </div>

@@ -1,190 +1,298 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { AnimatePresence } from 'framer-motion';
-import ReactorScene from './components/ReactorScene';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { playStartupSound } from './audio/startupSound';
+import BootOverlay from './components/BootOverlay';
+import Clock from './components/Clock';
+import Console from './components/Console';
+import Dock from './components/Dock';
+import { modelRow, STATE_ROW } from './components/hud/labels';
+import TaskList from './components/hud/TaskList';
+import StatusRow from './components/hud/StatusRow';
+import CommsPanel from './components/panels/CommsPanel';
+import MemoryPanel from './components/panels/MemoryPanel';
+import SystemsPanel from './components/panels/SystemsPanel';
+import VoicePanel from './components/panels/VoicePanel';
 import ViewportFrame from './components/ViewportFrame';
-import StatusBar from './components/StatusBar';
-import TelemetryRail from './components/TelemetryRail';
-import ControlBar from './components/ControlBar';
-import VoiceInterface from './components/VoiceInterface';
-import MinimalChat from './components/MinimalChat';
-import MemoryPanel from './components/MemoryPanel';
-import { ReactorState } from './components/ArcReactor';
-import { AssistantService } from './services/AssistantService';
-import {
-  ConversationMemoryService,
-  ConversationTurn,
-} from './services/ConversationMemoryService';
+import { useAssistant } from './hooks/useAssistant';
+import { useMediaQuery } from './hooks/useMediaQuery';
+import { useOnline } from './hooks/useOnline';
 import { isWebGLAvailable } from './lib/webgl';
+import { openTasks } from './memory/records';
+import { BOOT_SECONDS, type BootPhase } from './scene/drive';
+import ReactorScene from './scene/ReactorScene';
+import { loadPreferences, savePreferences, type Preferences } from './services/preferences';
+import type { PanelId } from './types/assistant';
 
-export interface Message {
-  id: string;
-  text: string;
-  isUser: boolean;
-  timestamp: Date;
-}
+const CAPTION_LINGER_MS = 9000;
+/** Width a docked panel or a readout column takes, margins included. */
+const PANEL_SPACE = 420;
+/** The memory map's panel is wider. Reserved for all its tabs, so the entity stays put between them. */
+const MEMORY_SPACE = 588;
+const AMBIENT_SPACE = 312;
+const CLOSED: Record<PanelId, boolean> = { comms: false, memory: false, voice: false, systems: false };
+/** These share the left side, so only one can be open. */
+const LEFT: PanelId[] = ['memory', 'voice', 'systems'];
 
 function App() {
-  const [isListening, setIsListening] = useState(false);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [jarvisState, setJarvisState] = useState<ReactorState>('idle');
-  const [taskComplexity, setTaskComplexity] = useState(0);
-  const [audioLevel, setAudioLevel] = useState(0);
-  const [showChat, setShowChat] = useState(false);
-  const [showMemory, setShowMemory] = useState(false);
-  const [currentTime, setCurrentTime] = useState(() => new Date());
-  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [preferences, setPreferences] = useState(loadPreferences);
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const wide = useMediaQuery('(min-width: 1024px)');
+  const roomy = useMediaQuery('(min-width: 1240px)');
+  const online = useOnline();
+  const assistant = useAssistant(preferences);
+  const { state, messages, greet, interrupt, records } = assistant;
+  const memoryState = useSyncExternalStore(records.subscribe, records.getSnapshot);
+  const pending = memoryState.proposals.length;
+  const hasTasks = openTasks(memoryState.records).length > 0;
 
-  // Both services own persistent state (localStorage, speech synthesis), so
-  // they must survive re-renders — the clock below re-renders once a second.
-  const assistant = useRef<AssistantService>();
-  const memoryService = useRef<ConversationMemoryService>();
-  if (!assistant.current) assistant.current = new AssistantService();
-  if (!memoryService.current) memoryService.current = new ConversationMemoryService();
-
-  useEffect(() => {
-    const id = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  useEffect(() => {
-    if (!isListening) {
-      setAudioLevel(0);
-      return;
-    }
-    const id = setInterval(() => setAudioLevel(Math.random()), 100);
-    return () => clearInterval(id);
-  }, [isListening]);
-
-  const handleSendMessage = useCallback(async (text: string) => {
-    const ai = assistant.current!;
-    const memory = memoryService.current!;
-
-    setMessages((prev) => [
-      ...prev,
-      { id: `${Date.now()}-user`, text, isUser: true, timestamp: new Date() },
-    ]);
-    setJarvisState('thinking');
-
-    const complexity =
-      text.length > 50 ? 0.8 : /complex|analyze/i.test(text) ? 0.9 : /weather|time/i.test(text) ? 0.3 : 0.5;
-    setTaskComplexity(complexity);
-
-    try {
-      // Durable facts about the user ride along as a leading turn; recent
-      // exchanges follow as real dialogue rather than a summary.
-      const profile = memory.getProfileSummary();
-      const history: ConversationTurn[] = [
-        ...(profile
-          ? [
-              { role: 'user' as const, content: `For context, about me: ${profile}` },
-              { role: 'assistant' as const, content: 'Noted.' },
-            ]
-          : []),
-        ...memory.getRecentTurns(5),
-      ];
-
-      const reply = await ai.getChatResponse(text, history);
-      setIsDemoMode(reply.demo);
-
-      setMessages((prev) => [
-        ...prev,
-        { id: `${Date.now()}-jarvis`, text: reply.text, isUser: false, timestamp: new Date() },
-      ]);
-
-      memory.addConversation(text, reply.text, {
-        importance: complexity > 0.7 ? 'high' : complexity > 0.4 ? 'medium' : 'low',
-        mood: /please|thank/i.test(text) ? 'formal' : 'casual',
-      });
-
-      setJarvisState('speaking');
-      await ai.speakText(reply.text);
-    } finally {
-      setJarvisState('idle');
-      setTaskComplexity(0);
-    }
-  }, []);
-
-  const handleVoiceActivation = useCallback(() => {
-    setIsListening((prev) => !prev);
-    setJarvisState((prev) => (prev === 'listening' ? 'idle' : prev === 'idle' ? 'listening' : prev));
-  }, []);
-
-  const handleVoiceInput = useCallback(
-    (text: string) => {
-      if (!text.trim()) return;
-      setIsListening(false);
-      void handleSendMessage(text.trim());
-    },
-    [handleSendMessage],
+  const [phase, setPhase] = useState<BootPhase>(() =>
+    preferences.startup && !reducedMotion && isWebGLAvailable() ? 'gate' : 'ready',
   );
+  const [interfaceVisible, setInterfaceVisible] = useState(phase === 'ready');
+  const [open, setOpen] = useState(CLOSED);
+  const [resetToken, setResetToken] = useState(0);
+  const [captionVisible, setCaptionVisible] = useState(false);
+  const boot = useRef({ timers: [] as ReturnType<typeof setTimeout>[], aloud: false, stopSound: () => {} });
 
-  const handleStopSpeaking = useCallback(() => {
-    assistant.current!.stopSpeaking();
-    setJarvisState('idle');
-    setTaskComplexity(0);
+  const updatePreferences = useCallback((change: Partial<Preferences>) => {
+    setPreferences((previous) => ({ ...previous, ...change }));
   }, []);
+  useEffect(() => savePreferences(preferences), [preferences]);
 
-  const online = navigator.onLine;
+  const finishBoot = useCallback(() => {
+    boot.current.timers.forEach(clearTimeout);
+    boot.current.timers = [];
+    setInterfaceVisible(true);
+    setPhase('ready');
+    void greet(boot.current.aloud);
+  }, [greet]);
+
+  const startBoot = (withSound: boolean) => {
+    boot.current.aloud = withSound;
+    setPhase('booting');
+    if (withSound && preferences.sound) {
+      void playStartupSound(BOOT_SECONDS).then((stop) => {
+        boot.current.stopSound = stop;
+      });
+    }
+    boot.current.timers = [
+      setTimeout(() => setInterfaceVisible(true), BOOT_SECONDS * 720),
+      setTimeout(finishBoot, BOOT_SECONDS * 1000),
+    ];
+  };
+
+  const skipBoot = () => {
+    boot.current.stopSound();
+    finishBoot();
+  };
+
+  const togglePanel = useCallback(
+    (id: PanelId) =>
+      setOpen((previous) => {
+        // One panel at a time until there is room for one on each side of the entity.
+        const base = roomy ? previous : CLOSED;
+        const next = { ...base, [id]: !previous[id] };
+        if (next[id] && LEFT.includes(id)) LEFT.forEach((other) => (next[other] = other === id));
+        return next;
+      }),
+    [roomy],
+  );
+  const closePanel = (id: PanelId) => setOpen((previous) => ({ ...previous, [id]: false }));
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') interrupt();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [interrupt]);
+
+  // Left on last time, so it comes back on once the interface has appeared.
+  const resume = useRef(preferences.micOn && preferences.handsFree);
+  useEffect(() => {
+    if (!interfaceVisible || !resume.current) return;
+    resume.current = false;
+    assistant.keepListening();
+  }, [assistant, interfaceVisible]);
+
+  // Subtitles: the latest reply stays up while spoken and a little after.
+  const latest = messages[messages.length - 1];
+  useEffect(() => {
+    if (!latest || latest.isUser) return setCaptionVisible(false);
+    setCaptionVisible(true);
+    if (state !== 'idle') return;
+    const id = setTimeout(() => setCaptionVisible(false), CAPTION_LINGER_MS);
+    return () => clearTimeout(id);
+  }, [latest, state]);
+
+  const leftOpen = LEFT.some((id) => open[id]);
+  // One thing at a time: an open panel replaces the readouts instead of joining them.
+  const showAmbient = roomy && !leftOpen && !open.comms;
+  const beside = (panel: number) => (!wide ? 0 : panel || (showAmbient ? AMBIENT_SPACE : 40));
+  const insets = {
+    left: beside(open.memory ? MEMORY_SPACE : leftOpen ? PANEL_SPACE : 0),
+    right: beside(open.comms ? PANEL_SPACE : 0),
+    // A panel pushes the entity under the date unless the window is roomy.
+    top: wide && (roomy || !(leftOpen || open.comms)) ? 24 : 96,
+    bottom: wide ? 204 : 212,
+  };
+  const model = modelRow(assistant.modelLink, online);
+  // On small screens a panel lies over the caption.
+  const caption = captionVisible && !open.comms && (wide || !leftOpen) && latest && !latest.isUser ? latest.text : '';
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-hull-950">
-      <ReactorScene state={jarvisState} taskComplexity={taskComplexity} audioLevel={audioLevel} />
-
-      <TelemetryRail time={currentTime} online={online} sessionCount={messages.length} />
+    <main className="relative h-dvh w-screen overflow-hidden bg-hull-950">
+      <ReactorScene
+        state={state}
+        load={assistant.load}
+        phase={phase}
+        reducedMotion={reducedMotion}
+        insets={insets}
+        resetToken={resetToken}
+        activePanels={open}
+        onSelectPanel={togglePanel}
+      />
       <ViewportFrame />
 
-      {/* This layer spans the viewport, so it must not intercept drags meant
-          for the canvas — only the actual controls opt back into pointer events. */}
-      <div className="pointer-events-none relative z-20 flex h-full flex-col">
-        <StatusBar
-          state={jarvisState}
-          load={taskComplexity}
-          online={online}
-          demoMode={isDemoMode}
-        />
+      {/* Spans the viewport, so it must not intercept drags meant for the
+          canvas; only actual controls opt back into pointer events. */}
+      <motion.div
+        initial={false}
+        animate={{ opacity: interfaceVisible ? 1 : 0 }}
+        transition={{ duration: 1.2 }}
+        className={`pointer-events-none absolute inset-0 z-20 ${interfaceVisible ? '' : 'invisible'}`}
+      >
+        <header className="absolute inset-x-7 top-7 flex items-start justify-between lg:inset-x-10 lg:top-9">
+          <div>
+            <h1 className="font-display text-2xl font-medium leading-none tracking-[0.3em] text-ink">JARVIS</h1>
+            <p className={`label mt-2 ${showAmbient ? 'hidden' : ''}`}>
+              {STATE_ROW[state].value}, {model.value.toLowerCase()}
+            </p>
+          </div>
+          <Clock />
+        </header>
 
-        <div className="flex-1" />
-
-        <div className="pointer-events-auto flex flex-col items-center gap-5 pb-9">
-          <VoiceInterface
-            isListening={isListening}
-            onToggle={handleVoiceActivation}
-            onVoiceInput={handleVoiceInput}
-            state={jarvisState}
-            onStopSpeaking={handleStopSpeaking}
-          />
-
-          <ControlBar
-            items={[
-              { label: 'Comms', active: showChat, onClick: () => setShowChat((v) => !v) },
-              { label: 'Memory', active: showMemory, onClick: () => setShowMemory((v) => !v) },
-            ]}
-          />
-
-          {/* Only advertise the controls when there is a scene to control. */}
-          {isWebGLAvailable() && (
-            <p className="etch !text-[#dde4ea]/25">Drag to orbit · Scroll to zoom</p>
+        <AnimatePresence>
+          {showAmbient && (
+            <motion.aside
+              key="status"
+              aria-label="System status"
+              className="ambient left-10 [--turn:7deg]"
+              initial={{ opacity: 0, x: -24 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -24 }}
+              transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <h2 className="heading">System status</h2>
+              <dl className="space-y-2.5">
+                <StatusRow label="Assistant" {...STATE_ROW[state]} />
+                <StatusRow label="Model" {...model} />
+                <StatusRow
+                  label="Voice"
+                  value={!preferences.speak ? 'Muted' : assistant.voiceConfigured && preferences.preferStreamed ? (assistant.personalVoice ? 'Your voice' : 'ElevenLabs') : 'Browser'}
+                  tone={preferences.speak ? 'active' : 'idle'}
+                />
+              </dl>
+            </motion.aside>
           )}
+          {showAmbient && hasTasks && (
+            <motion.aside
+              key="tasks"
+              aria-label="Active tasks"
+              className="ambient right-10 [--turn:-7deg]"
+              initial={{ opacity: 0, x: 24 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 24 }}
+              transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <h2 className="heading">Active tasks</h2>
+              <TaskList store={records} limit={4} />
+            </motion.aside>
+          )}
+        </AnimatePresence>
+
+        <div className="absolute inset-x-4 bottom-5 flex flex-col items-center gap-3 lg:bottom-8">
+          {/* Centred under the entity, clear of any open panel. */}
+          <div
+            role="status"
+            className="flex min-h-[3rem] items-end justify-center self-stretch px-4 text-center"
+            style={wide ? { marginLeft: insets.left, marginRight: insets.right } : undefined}
+          >
+            {(assistant.notice || caption) && (
+              <p
+                className={`caption max-w-[38rem] ${assistant.notice ? '!text-signal-warn' : ''}`}
+              >
+                {assistant.notice || caption}
+              </p>
+            )}
+          </div>
+          <Console
+            state={state}
+            interim={assistant.interim}
+            voiceInputSupported={assistant.voiceInputSupported}
+            onSend={(text) => void assistant.send(text)}
+            armed={assistant.armed}
+            onToggleListening={() => updatePreferences({ micOn: assistant.toggleListening() })}
+            onInterrupt={interrupt}
+          />
+          <Dock
+            open={open}
+            onToggle={togglePanel}
+            pending={pending}
+            onResetView={isWebGLAvailable() ? () => setResetToken((token) => token + 1) : undefined}
+          />
         </div>
-      </div>
+      </motion.div>
 
       <AnimatePresence>
-        {showChat && (
-          <MinimalChat
-            messages={messages}
-            onSendMessage={handleSendMessage}
-            jarvisState={jarvisState}
-            onClose={() => setShowChat(false)}
+        {open.comms && (
+          <CommsPanel key="comms" messages={messages} state={state} onClose={() => closePanel('comms')} />
+        )}
+        {open.memory && (
+          <MemoryPanel
+            key="memory"
+            memory={assistant.memory}
+            store={records}
+            revision={messages.length}
+            onClose={() => closePanel('memory')}
+          />
+        )}
+        {open.voice && (
+          <VoicePanel
+            key="voice"
+            store={assistant.voice}
+            server={assistant.server}
+            onQuiet={assistant.quiet}
+            onClose={() => closePanel('voice')}
+          />
+        )}
+        {open.systems && (
+          <SystemsPanel
+            key="systems"
+            state={state}
+            modelLink={assistant.modelLink}
+            online={online}
+            mic={assistant.mic}
+            voiceInputSupported={assistant.voiceInputSupported}
+            voiceConfigured={assistant.voiceConfigured}
+            personalVoice={assistant.personalVoice}
+            enrolled={assistant.voice.getSnapshot().speaker !== null}
+            preferences={preferences}
+            onChange={updatePreferences}
+            onClose={() => closePanel('systems')}
           />
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {showMemory && (
-          <MemoryPanel memoryService={memoryService.current} onClose={() => setShowMemory(false)} />
-        )}
-      </AnimatePresence>
-    </div>
+      <BootOverlay
+        phase={phase}
+        online={interfaceVisible}
+        skipInFuture={!preferences.startup}
+        onSkipInFutureChange={(skip) => updatePreferences({ startup: !skip })}
+        onStart={startBoot}
+        onSkip={skipBoot}
+      />
+    </main>
   );
 }
 
