@@ -23,6 +23,7 @@
   },
   "include": [
     "vite.config.ts",
-    "api/**/*.ts"
+    "api/**/*.ts",
+    "netlify/functions/*.mts"
   ]
 }
