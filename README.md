@@ -26,6 +26,8 @@ A spatial, voice-driven assistant built around a real-time 3D entity. React, Thr
 
 ![The Voice panel, showing a measured profile](docs/screenshot-voice.png)
 
+*The records and voice measurements pictured are sample data.*
+
 ## Architecture
 
 The browser never holds a provider credential. It talks only to this app's own functions:
