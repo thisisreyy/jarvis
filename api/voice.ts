@@ -1,5 +1,5 @@
 import { clientIp, createRateLimiter, json } from './_lib/http';
-import { isOwner } from './_lib/owner';
+import { isOwner, visitorKey } from './_lib/owner';
 
 export const config = { runtime: 'edge' };
 
@@ -42,13 +42,17 @@ async function audioFiles(form: FormData, field: string): Promise<File[] | null>
   return usable ? files : null;
 }
 
-/** Creates and trains the owner's voice clone. One function, because every step needs the same guard. */
+/**
+ * Creates and trains a voice clone: the owner's with the server's key, or a
+ * visitor's with their own. One function, because every step needs the same guard.
+ */
 export default async function handler(req: Request): Promise<Response> {
-  const apiKey = process.env.ELEVENLABS_API_KEY;
+  const visitor = visitorKey(req);
+  const apiKey = visitor ?? process.env.ELEVENLABS_API_KEY;
   if (!apiKey) return json({ error: 'not_configured', message: 'No ElevenLabs key is set on the server.' }, 503);
   const allowed = limit(clientIp(req));
   if (!allowed.ok) return json({ error: 'rate_limited', message: allowed.reason }, 429);
-  if (!isOwner(req)) return json({ error: 'forbidden', message: 'Only the owner can manage the personal voice.' }, 403);
+  if (!visitor && !isOwner(req)) return json({ error: 'forbidden', message: 'Only the owner can manage the personal voice.' }, 403);
 
   const params = new URL(req.url).searchParams;
   const id = params.get('id') ?? '';
@@ -143,10 +147,12 @@ export default async function handler(req: Request): Promise<Response> {
       console.error(`ElevenLabs ${step} failed ${upstream.status}:`, detail.slice(0, 300));
       const message =
         upstream.status === 401 || upstream.status === 403
-          ? 'ElevenLabs refused. The key may lack voice permissions, or your plan may not include this kind of clone.'
+          ? 'ElevenLabs refused. The key may be wrong or lack voice permissions, or your plan may not include this kind of clone.'
           : upstream.status === 404
             ? 'ElevenLabs has no such voice in this account.'
-            : 'ElevenLabs could not complete that step. The server log has the details.';
+            : visitor
+              ? 'ElevenLabs could not complete that step. Your plan may have run out of credits or voice slots.'
+              : 'ElevenLabs could not complete that step. The server log has the details.';
       return json({ error: 'upstream_error', message }, 502);
     }
     return json(shape((await upstream.json()) as Record<string, unknown>));

@@ -1,5 +1,5 @@
 import { audioEngine } from '../audio/AudioEngine';
-import { ownerHeaders } from '../voiceprofile/voiceApi';
+import { accessHeaders } from '../voiceprofile/voiceApi';
 import type { SpeakingStyle } from './text';
 
 const MIME = 'audio/mpeg';
@@ -21,7 +21,7 @@ export interface StreamedVoiceOptions {
 export async function requestSpeech(text: string, options: StreamedVoiceOptions, signal?: AbortSignal): Promise<Response> {
   const response = await fetch('/api/speech', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...(options.voiceId ? ownerHeaders() : {}) },
+    headers: { 'content-type': 'application/json', ...(options.voiceId ? accessHeaders() : {}) },
     body: JSON.stringify({ text, ...options }),
     signal,
   }).catch((error: unknown) => {

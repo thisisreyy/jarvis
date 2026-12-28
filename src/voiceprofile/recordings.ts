@@ -121,6 +121,46 @@ export async function importFile(file: File): Promise<Recording> {
   return toRecording({ name: file.name, origin: 'uploaded' }, samples, file);
 }
 
+/** Hosts refuse request bodies over about 4.5 MB. */
+export const HOSTED_UPLOAD_BYTES = 4_000_000;
+const HOSTED_RATE = 24_000;
+
+/** How much of each clip fits in one hosted request, taking them in order. */
+export function shareOut(lengths: number[], budget: number, shortest: number): number[] {
+  let left = budget;
+  return lengths.map((length) => {
+    const share = Math.min(length, left);
+    if (share < Math.min(length, shortest)) return 0;
+    left -= share;
+    return share;
+  });
+}
+
+/** The recordings as files small enough for a hosted site, at a lower sample rate and cut short if need be. */
+export async function toHostedFiles(items: Recording[]): Promise<File[]> {
+  if (items.reduce((sum, item) => sum + item.blob.size, 0) <= HOSTED_UPLOAD_BYTES) return items.map(toFile);
+  const shares = shareOut(
+    items.map((item) => item.seconds),
+    HOSTED_UPLOAD_BYTES / (HOSTED_RATE * 2) - 1,
+    MIN_SECONDS,
+  );
+  const files: File[] = [];
+  for (const [i, item] of items.entries()) {
+    if (shares[i] === 0) continue;
+    const samples = await decode(item.blob);
+    const context = new OfflineAudioContext(1, Math.floor(shares[i] * HOSTED_RATE), HOSTED_RATE);
+    const buffer = context.createBuffer(1, samples.length, RATE);
+    buffer.getChannelData(0).set(samples);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    source.start();
+    const smaller = await context.startRendering();
+    files.push(new File([toWav(smaller.getChannelData(0), HOSTED_RATE)], `recording-${i + 1}.wav`, { type: 'audio/wav' }));
+  }
+  return files;
+}
+
 const EXTENSIONS: Record<string, string> = { 'audio/wav': 'wav', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a' };
 export const toFile = ({ blob, name }: Pick<Recording, 'blob' | 'name'>) =>
   new File([blob], /\.\w{2,4}$/.test(name) ? name : `${name}.${EXTENSIONS[blob.type] ?? 'wav'}`, { type: blob.type });

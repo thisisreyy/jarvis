@@ -17,10 +17,24 @@ function sameText(a: string, b: string): boolean {
   return difference === 0;
 }
 
-export function isOwner(req: Request): boolean {
-  // Without this, any website open in the same browser could post to a local server.
+/** Without this, any website open in the same browser could post to a local server. */
+function fromThisSite(req: Request): boolean {
   const site = req.headers.get('sec-fetch-site');
-  if (site && site !== 'same-origin') return false;
+  return !site || site === 'same-origin';
+}
+
+/**
+ * A visitor's own ElevenLabs key, sent with each request and used for that
+ * request only. It reaches their account and never the owner's, so it needs no
+ * passcode. Never log or store it.
+ */
+export function visitorKey(req: Request): string | null {
+  const key = req.headers.get('x-visitor-voice-key')?.trim() ?? '';
+  return fromThisSite(req) && /^[A-Za-z0-9_]{20,128}$/.test(key) ? key : null;
+}
+
+export function isOwner(req: Request): boolean {
+  if (!fromThisSite(req)) return false;
   const access = ownerAccess();
   if (access === 'local') return true;
   return access === 'passcode' && sameText(req.headers.get('x-jarvis-owner') ?? '', process.env.JARVIS_OWNER_PASSCODE ?? '');
