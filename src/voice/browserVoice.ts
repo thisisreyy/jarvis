@@ -10,12 +10,18 @@ export const browserVoiceAvailable = () => typeof window !== 'undefined' && 'spe
 
 const PREFERRED = ['Daniel', 'Google UK English Male', 'Microsoft Ryan', 'Microsoft George', 'Arthur'];
 
+const LIFELIKE = /natural|premium|enhanced|neural/i;
+
 export function chooseVoice(
   voices: readonly SpeechSynthesisVoice[],
   name: string,
 ): SpeechSynthesisVoice | undefined {
+  const british = voices.filter((voice) => voice.lang.replace('_', '-').startsWith('en-GB'));
   return (
     voices.find((voice) => voice.name === name) ??
+    // Where a system has a more lifelike set, any of it beats the basic voices.
+    PREFERRED.map((preferred) => british.find((voice) => LIFELIKE.test(voice.name) && voice.name.includes(preferred))).find(Boolean) ??
+    british.find((voice) => LIFELIKE.test(voice.name)) ??
     PREFERRED.map((preferred) => voices.find((voice) => voice.name.includes(preferred))).find(Boolean) ??
     voices.find((voice) => voice.lang.startsWith('en-GB')) ??
     voices.find((voice) => voice.lang.startsWith('en'))
@@ -54,8 +60,8 @@ function speakChunk(chunk: string, rate: number, voiceName: string, signal: Abor
     const voice = chooseVoice(speechSynthesis.getVoices(), voiceName);
     if (voice) utterance.voice = voice;
     utterance.lang = voice?.lang ?? 'en-GB';
-    utterance.rate = rate * 0.97;
-    utterance.pitch = 0.82;
+    // Left at its own pitch: shifting it is what makes a built-in voice sound most synthetic.
+    utterance.rate = rate;
 
     const finish = (error?: Error) => {
       clearTimeout(timeout);
